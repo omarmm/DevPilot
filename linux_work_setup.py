@@ -1139,7 +1139,15 @@ class App(tk.Tk):
         def add_agent():
             if not key.is_file():messagebox.showinfo("Key missing","Generate or select an existing key first.");return
             if not os.environ.get("SSH_AUTH_SOCK"):
-                messagebox.showerror("SSH agent unavailable","No ssh-agent is available to this DevPilot session. Start your desktop SSH agent, then reopen DevPilot. No global configuration was changed.");return
+                try:
+                    agent=subprocess.run(["ssh-agent","-s"],capture_output=True,text=True,check=False,timeout=10)
+                    if agent.returncode:raise RuntimeError(agent.stderr.strip() or "ssh-agent could not start")
+                    sock=re.search(r"SSH_AUTH_SOCK=([^;]+);",agent.stdout)
+                    pid=re.search(r"SSH_AGENT_PID=([0-9]+);",agent.stdout)
+                    if not sock or not pid:raise RuntimeError("ssh-agent did not return its socket and PID")
+                    os.environ["SSH_AUTH_SOCK"]=sock.group(1);os.environ["SSH_AGENT_PID"]=pid.group(1)
+                except (OSError,subprocess.TimeoutExpired,RuntimeError) as exc:
+                    messagebox.showerror("SSH agent unavailable",f"Could not start ssh-agent: {exc}");return
             result=subprocess.run(["ssh-add",str(key)],capture_output=True,text=True,check=False,timeout=20)
             if result.returncode:messagebox.showerror("Could not add key to agent",(result.stderr or result.stdout or "ssh-add failed").strip());return
             status.set("Private key loaded into ssh-agent.")
