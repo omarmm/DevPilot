@@ -3,6 +3,7 @@
 from __future__ import annotations
 import json, os, re, shlex, shutil, subprocess, threading, uuid
 from pathlib import Path
+from urllib.parse import urlparse
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -209,6 +210,23 @@ def build_mysql_user_sql(username, password, privilege_mode, database=""):
         + grant.format(account=account)
         + "\nFLUSH PRIVILEGES;\n"
     )
+
+
+def ssh_key_settings_url(host):
+    """Resolve the SSH public-key settings page from a Git hosting domain."""
+    value=(host or "").strip()
+    if not value:
+        raise ValueError("Git host is required.")
+    parsed=urlparse(value if "://" in value else "//"+value)
+    hostname=(parsed.hostname or "").lower().rstrip(".")
+    if hostname=="github.com":
+        return "https://github.com/settings/keys"
+    if hostname=="gitlab.com":
+        return "https://gitlab.com/-/profile/keys"
+    if not hostname:
+        raise ValueError("Git host must be a valid hostname.")
+    # For self-hosted GitLab, the standard profile SSH-key route is used.
+    return f"https://{hostname}/-/profile/keys"
 
 
 def github_cli_auth_status(profile):
@@ -1134,8 +1152,11 @@ class App(tk.Tk):
             status.set("Public key copied. Add it to your hosting account, then return here.")
         def open_settings():
             import webbrowser
-            url="https://github.com/settings/keys" if host=="github.com" else "https://gitlab.com/-/profile/keys" if host=="gitlab.com" else f"https://{host}/-/profile/keys"
-            webbrowser.open(url);status.set("Add the copied public key on the opened page, then return here.")
+            try:
+                url=ssh_key_settings_url(host)
+            except ValueError as exc:
+                messagebox.showerror("Invalid Git host",str(exc));return
+            webbrowser.open(url);status.set(f"Add the copied public key on {url}, then return here.")
         def add_agent():
             if not key.is_file():messagebox.showinfo("Key missing","Generate or select an existing key first.");return
             if not os.environ.get("SSH_AUTH_SOCK"):
