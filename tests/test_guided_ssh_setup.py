@@ -29,7 +29,7 @@ class GuidedSSHSetupTests(unittest.TestCase):
     def test_wizard_applies_managed_aliases_and_tests_authentication(self):
         wizard = self.methods["setup_ssh"]
         self.assertIn("SafeConfigEditor.replace_block", wizard)
-        self.assertIn("self.cfg.data[\"git_profiles\"]", wizard)
+        self.assertTrue("self.cfg.data['git_profiles']" in wizard or 'self.cfg.data["git_profiles"]' in wizard)
         self.assertIn("IdentitiesOnly yes", wizard)
         self.assertIn("ConnectTimeout", wizard)
         self.assertIn("successfully authenticated", wizard.lower())
