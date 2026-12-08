@@ -658,7 +658,7 @@ class App(tk.Tk):
                         else:
                             command=["pkexec",executable,"--pipe"]
                             result=subprocess.run(command,input=payload,capture_output=True,text=True,timeout=60,check=False)
-                            transcript=(result.stdout or "")+"\\n"+(result.stderr or "")
+                            transcript=(result.stdout or "")+"\n"+(result.stderr or "")
                             summary=re.search(r"errors:\\s*(\\d+)",transcript)
                             code=0 if result.returncode==0 and summary and int(summary.group(1))==0 else 1
                             detail=transcript.strip()
@@ -933,7 +933,7 @@ class App(tk.Tk):
         sel=self.tool_tree.selection()
         if not sel:return
         r=self.tool_records.get(sel[0])
-        if r:self.tool_detail.set(f"{r['name']} — {r['install']} | {r['version']}\\nClient setup: {r['setup']}\\nData/config path: {r['config']}\\nLive MCP connectivity is not inferred from a config file.")
+        if r:self.tool_detail.set(f"{r['name']} — {r['install']} | {r['version']}\nClient setup: {r['setup']}\nData/config path: {r['config']}\nLive MCP connectivity is not inferred from a config file.")
 
     def _selected_tool(self):
         sel=self.tool_tree.selection()
@@ -943,7 +943,7 @@ class App(tk.Tk):
     def _run_tool_async(self,command,timeout,callback):
         def worker():
             try:
-                result=subprocess.run(command,capture_output=True,text=True,timeout=timeout,check=False);code=result.returncode;out=(result.stdout or "")+"\\n"+(result.stderr or "")
+                result=subprocess.run(command,capture_output=True,text=True,timeout=timeout,check=False);code=result.returncode;out=(result.stdout or "")+"\n"+(result.stderr or "")
             except (OSError,subprocess.TimeoutExpired) as exc:code=1;out=str(exc)
             try:self.after(0,lambda:callback(code,out))
             except tk.TclError:pass
@@ -958,7 +958,7 @@ class App(tk.Tk):
         cmd,manager=commands[r["name"]]
         if r["install"]=="Installed":cmd={"RTK":cmd,"Serena":["uv","tool","upgrade","serena-agent"],"ccusage":["npm","update","-g","ccusage"]}[r["name"]]
         if not shutil.which(manager):messagebox.showerror("Package manager missing",f"Required command not found: {manager}");return
-        if not messagebox.askyesno("Install / Update "+r["name"],"Run this command?\\n\\n"+shlex.join(cmd)):return
+        if not messagebox.askyesno("Install / Update "+r["name"],"Run this command?\n\n"+shlex.join(cmd)):return
         self._run_tool_async(cmd,300,lambda code,out:self._tool_install_done(r["name"],code,out))
 
     def _tool_install_done(self,name,code,out):
@@ -979,7 +979,7 @@ class App(tk.Tk):
         client=self.tool_client.get()
         commands={"Claude Code":[exe,"init","-g"],"OpenCode":[exe,"init","-g","--opencode"],"Codex":[exe,"init","-g","--codex"]}
         cmd=commands[client];targets=[HOME/".claude"/"settings.json",HOME/".claude"/"CLAUDE.md",HOME/".config"/"opencode"/"plugins"/"rtk.ts",HOME/".codex"/"hooks.json",HOME/".codex"/"AGENTS.md"]
-        if not messagebox.askyesno("Configure RTK",f"Install RTK integration for {client}?\\n\\n{shlex.join(cmd)}\\n\\nRelated config files will be backed up."):return
+        if not messagebox.askyesno("Configure RTK",f"Install RTK integration for {client}?\n\n{shlex.join(cmd)}\n\nRelated config files will be backed up."):return
         try:backup=self.backup.create(extra_files=targets)
         except OSError as exc:messagebox.showerror("Backup failed",str(exc));return
         self._run_tool_async(cmd,120,lambda code,out:self._rtk_setup_done(client,code,out,backup))
@@ -989,7 +989,7 @@ class App(tk.Tk):
             exe=shutil.which("rtk");check=subprocess.run([exe,"init","--show"],capture_output=True,text=True,timeout=15,check=False) if exe else None
             verification=(check.stdout or check.stderr).strip() if check else "RTK executable unavailable."
         except (OSError,subprocess.TimeoutExpired) as exc:verification=str(exc)
-        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Client: {client}\\nExit code: {code}\\nBackup: {backup}\\n\\nRTK verification:\\n{verification}\\n\\nOutput:\\n{out[-7000:]}")
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Client: {client}\nExit code: {code}\nBackup: {backup}\n\nRTK verification:\n{verification}\n\nOutput:\n{out[-7000:]}")
         self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
         if code==0:messagebox.showinfo("RTK setup finished",f"RTK setup command completed for {client}. Restart that agent.")
         else:messagebox.showerror("RTK setup failed",out[-2000:])
@@ -1003,7 +1003,7 @@ class App(tk.Tk):
             old=path.read_text(encoding="utf-8") if path.exists() else ""
             updated=update_opencode_serena_config(old,[exe,"start-mcp-server","--project-from-cwd"],True)
             backup=self.backup.create(extra_files=[path]);atomic_write(path,updated,0o600)
-            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Updated: {path}\\nBackup: {backup}\\nRestart OpenCode to start the Serena MCP process.")
+            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Updated: {path}\nBackup: {backup}\nRestart OpenCode to start the Serena MCP process.")
             self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
             messagebox.showinfo("Serena config saved","OpenCode config updated. Live connectivity can be checked after OpenCode restarts.")
         except (OSError,ValueError) as exc:messagebox.showerror("Could not configure Serena",str(exc))
@@ -1017,7 +1017,7 @@ class App(tk.Tk):
             enabled=not bool(entry.get("enabled",True))
             if not messagebox.askyesno("Change Serena state",f"Set Serena enabled = {str(enabled).lower()}?"):return
             backup=self.backup.create(extra_files=[path]);atomic_write(path,update_opencode_serena_config(json.dumps(data),enabled=enabled),0o600)
-            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Serena enabled: {enabled}\\nBackup: {backup}\\nRestart OpenCode for the change to take effect.")
+            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Serena enabled: {enabled}\nBackup: {backup}\nRestart OpenCode for the change to take effect.")
             self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
         except (OSError,ValueError) as exc:messagebox.showerror("Could not change Serena state",str(exc))
 
@@ -1025,7 +1025,7 @@ class App(tk.Tk):
         r=self._selected_tool()
         if not r:return
         path=r["config"]
-        if not path.exists():messagebox.showinfo("Not found",f"No config/data directory found at:\\n{path}");return
+        if not path.exists():messagebox.showinfo("Not found",f"No config/data directory found at:\n{path}");return
         try:subprocess.Popen(["xdg-open",str(path)])
         except OSError as exc:messagebox.showerror("Could not open location",str(exc))
 
@@ -1033,7 +1033,7 @@ class App(tk.Tk):
         sel=self.integration_tree.selection()
         if not sel:messagebox.showinfo("Select integration","Select an integration row first.");return
         path=Path(self.integration_tree.item(sel[0],"values")[0]).expanduser();target=path if path.exists() else path.parent
-        if not target.exists():messagebox.showinfo("Not found",f"Path does not exist:\\n{path}");return
+        if not target.exists():messagebox.showinfo("Not found",f"Path does not exist:\n{path}");return
         try:subprocess.Popen(["xdg-open",str(target)])
         except OSError as exc:messagebox.showerror("Could not open location",str(exc))
 
@@ -1041,21 +1041,21 @@ class App(tk.Tk):
         r=self._selected_tool()
         if not r:return
         lines=[f"{r['name']} diagnostics",f"Executable: {r['exe'] or 'not found'}",f"Install state: {r['install']}",f"Version: {r['version']}",f"Client setup: {r['setup']}",f"Config/data: {r['config']}"]
-        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0","\\n".join(lines));self.tool_tabs.select(self.tool_metrics)
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0","\n".join(lines));self.tool_tabs.select(self.tool_metrics)
 
     def initialize_serena(self):
         sel=self.wst.selection()
         if not sel:messagebox.showinfo("Select workspace","Select a project in Project Workspaces first.");return
         workspace=next((w for w in self.cfg.data["workspaces"] if w["id"]==sel[0]),None)
         if not workspace:return
-        if not messagebox.askyesno("Initialize Serena",f"Generate Serena project config in:\\n{workspace['path']}?"):return
+        if not messagebox.askyesno("Initialize Serena",f"Generate Serena project config in:\n{workspace['path']}?"):return
         exe=shutil.which("serena")
         if not exe:messagebox.showerror("Serena not installed","Install Serena first.");return
         self._run_tool_async([exe,"project","generate-yml"],120,lambda code,out:self._serena_setup_done(workspace,code,out))
 
     def _serena_setup_done(self,workspace,code,out):
         path=Path(workspace["path"])/".serena"/"project.yml"
-        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Project: {workspace['path']}\\nProject config found: {path.is_file()}\\nExit code: {code}\\n\\n{out[-9000:]}")
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Project: {workspace['path']}\nProject config found: {path.is_file()}\nExit code: {code}\n\n{out[-9000:]}")
         self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
         if code==0:messagebox.showinfo("Serena setup","Serena project command completed. Check .serena/project.yml.")
         else:messagebox.showerror("Serena setup failed",out[-2000:])
@@ -1077,7 +1077,7 @@ class App(tk.Tk):
         self.metrics_output.delete("1.0","end")
         if kind=="rtk":
             self.metric_tree.insert("","end",text="RTK gain report",values=("See report","Source: RTK CLI"))
-            self.metrics_output.insert("1.0",f"Source: rtk gain\\nExit code: {code}\\nCollected: {datetime.now().isoformat(timespec='seconds')}\\n\\n{out.strip()}")
+            self.metrics_output.insert("1.0",f"Source: rtk gain\nExit code: {code}\nCollected: {datetime.now().isoformat(timespec='seconds')}\n\n{out.strip()}")
         elif code==0:
             try:
                 summary=summarize_ccusage_json(out)
@@ -1087,9 +1087,9 @@ class App(tk.Tk):
                     for key,value in summary["cost"].items():self.metric_tree.insert("","end",text=key,values=("$"+format(value,",.6f"),summary["pricing_note"]))
                 else:self.metric_tree.insert("","end",text="Cost",values=("Unavailable",summary["pricing_note"]))
                 if summary["unpriced_models"]:self.metric_tree.insert("","end",text="Unpriced models",values=(str(summary["unpriced_models"]),"ccusage metadata"))
-                self.metrics_output.insert("1.0",f"Period: {kind}\\nRows: {summary['rows']}\\nPricing: {summary['pricing_note']}\\nSource: {shlex.join(cmd)}\\nCollected: {datetime.now().isoformat(timespec='seconds')}\\n\\nRaw JSON:\\n{out[:16000]}")
-            except ValueError as exc:self.metrics_output.insert("1.0",f"{exc}\\n\\nRaw output:\\n{out[:16000]}")
-        else:self.metrics_output.insert("1.0",f"Command failed (exit {code}): {shlex.join(cmd)}\\n\\n{out[-9000:]}")
+                self.metrics_output.insert("1.0",f"Period: {kind}\nRows: {summary['rows']}\nPricing: {summary['pricing_note']}\nSource: {shlex.join(cmd)}\nCollected: {datetime.now().isoformat(timespec='seconds')}\n\nRaw JSON:\n{out[:16000]}")
+            except ValueError as exc:self.metrics_output.insert("1.0",f"{exc}\n\nRaw output:\n{out[:16000]}")
+        else:self.metrics_output.insert("1.0",f"Command failed (exit {code}): {shlex.join(cmd)}\n\n{out[-9000:]}")
         self.tool_tabs.select(self.tool_metrics)
 
     def _backup_ui(self):
