@@ -390,7 +390,6 @@ def install_desktop_shortcuts():
             pass
     return launcher,desktop_launcher
 
-
 def update_opencode_serena_config(content, command=None, enabled=None):
     """Merge Serena into valid OpenCode JSON without dropping unrelated settings."""
     try:data=json.loads(content) if content.strip() else {}
@@ -658,7 +657,7 @@ class App(tk.Tk):
                         else:
                             command=["pkexec",executable,"--pipe"]
                             result=subprocess.run(command,input=payload,capture_output=True,text=True,timeout=60,check=False)
-                            transcript=(result.stdout or "")+"\n"+(result.stderr or "")
+                            transcript=(result.stdout or "")+"\\n"+(result.stderr or "")
                             summary=re.search(r"errors:\\s*(\\d+)",transcript)
                             code=0 if result.returncode==0 and summary and int(summary.group(1))==0 else 1
                             detail=transcript.strip()
