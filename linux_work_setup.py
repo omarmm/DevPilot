@@ -550,7 +550,6 @@ class App(tk.Tk):
         ttk.Button(row,text="Add Git account",command=self.add_profile).pack(side="left")
         ttk.Button(row,text="Edit selected",command=self.edit_profile).pack(side="left",padx=6)
         ttk.Button(row,text="Remove selected",command=self.remove_profile).pack(side="left")
-        ttk.Button(row,text="Generate SSH key",command=self.generate_key).pack(side="left",padx=6)
         ttk.Button(row,text="Set up SSH…",command=self.setup_ssh).pack(side="left",padx=6)
         ttk.Button(row,text="Apply Git / SSH configuration",command=self.apply_git).pack(side="left")
         ttk.Button(row,text="Apply to project folder…",command=self.apply_git_to_folder).pack(side="left",padx=(6,0))
