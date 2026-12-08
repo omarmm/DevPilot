@@ -1155,8 +1155,13 @@ class App(tk.Tk):
             if not key.is_file():messagebox.showinfo("Key missing","Generate or select the SSH key first.");return
             try:
                 backup=self.backup.create(extra_files=[HOME/".ssh"/"config"])
-                block="\n".join([SSH_BEGIN,f"Host {p['host_alias']}",f"    HostName {host}","    User git",f"    IdentityFile {key}","    IdentitiesOnly yes",SSH_END])
-                SafeConfigEditor.replace_block(HOME/".ssh"/"config",SSH_BEGIN,SSH_END,block);os.chmod(HOME/".ssh",0o700)
+                sshlines=[SSH_BEGIN]
+                for profile in self.cfg.data["git_profiles"]:
+                    if profile.get("auth")!="ssh":continue
+                    profile_key=Path(profile.get("key_path","")).expanduser()
+                    sshlines += [f"Host {profile['host_alias']}",f"    HostName {profile['host']}","    User git",f"    IdentityFile {profile_key}","    IdentitiesOnly yes",""]
+                sshlines.append(SSH_END)
+                SafeConfigEditor.replace_block(HOME/".ssh"/"config",SSH_BEGIN,SSH_END,"\n".join(sshlines));os.chmod(HOME/".ssh",0o700)
                 status.set(f"SSH alias applied. Backup: {backup}")
             except Exception as exc:messagebox.showerror("Could not configure SSH",str(exc))
         def test_connection():
