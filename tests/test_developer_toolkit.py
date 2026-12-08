@@ -77,5 +77,58 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
             MODULE.summarize_ccusage_json("not json")
 
 
+    def test_claude_mem_data_dir_defaults_to_hidden_home_directory(self):
+        result = MODULE.claude_mem_data_dir("/tmp/test-home", {})
+        self.assertEqual(result, Path("/tmp/test-home/.claude-mem"))
+
+    def test_claude_mem_data_dir_respects_explicit_override(self):
+        result = MODULE.claude_mem_data_dir("/tmp/test-home", {
+            "CLAUDE_MEM_DATA_DIR": "/tmp/custom-memory"
+        })
+        self.assertEqual(result, Path("/tmp/custom-memory"))
+
+    def test_claude_mem_worker_port_accepts_valid_port(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / ".worker.port").write_text("37777")
+            self.assertEqual(MODULE.claude_mem_worker_port(directory), 37777)
+
+    def test_claude_mem_worker_port_rejects_invalid_port(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / ".worker.port").write_text("99999")
+            self.assertIsNone(MODULE.claude_mem_worker_port(directory))
+
+    def test_claude_mem_opencode_plugin_detection(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            plugin_dir = Path(directory) / ".config" / "opencode" / "plugins"
+            plugin_dir.mkdir(parents=True)
+            plugin = plugin_dir / "claude-mem.js"
+            plugin.write_text("// test plugin")
+            state, detected_path = MODULE.claude_mem_opencode_state(directory)
+            self.assertEqual(state, "Plugin file detected")
+            self.assertEqual(detected_path, plugin)
+
+    def test_claude_mem_opencode_detection_does_not_rewrite_jsonc(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / ".config" / "opencode" / "opencode.json"
+            config.parent.mkdir(parents=True)
+            config.write_text('{ // comments are valid JSONC\\n "plugin": [] }')
+            state, detected_path = MODULE.claude_mem_opencode_state(directory)
+            self.assertEqual(state, "Config present; format not verified")
+            self.assertEqual(detected_path, config)
+
+    def test_claude_mem_claude_code_plugin_directory_detection(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            plugin = Path(directory) / ".claude" / "plugins" / "claude-mem"
+            plugin.mkdir(parents=True)
+            state, detected_path = MODULE.claude_mem_claude_code_state(directory)
+            self.assertEqual(state, "Plugin directory detected")
+            self.assertEqual(detected_path, plugin)
+
+
 if __name__ == "__main__":
     unittest.main()
