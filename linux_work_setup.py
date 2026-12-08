@@ -341,10 +341,10 @@ class App(tk.Tk):
         self.tabs=ttk.Notebook(self);self.tabs.pack(fill="both",expand=True,padx=12,pady=(0,12))
         self.dev=ttk.Frame(self.tabs,padding=10);self.db=ttk.Frame(self.tabs,padding=10);self.ws=ttk.Frame(self.tabs,padding=10)
         self.git=ttk.Frame(self.tabs,padding=10);self.agents=ttk.Frame(self.tabs,padding=10)
-        self.back=ttk.Frame(self.tabs,padding=10)
-        for frame,label in [(self.dev,"Development Setup"),(self.db,"Database Servers"),(self.ws,"Project Workspaces"),(self.git,"Git Accounts & SSH"),(self.agents,"AI Agents"),(self.back,"Backup & Recovery")]:
+        self.back=ttk.Frame(self.tabs,padding=10);self.toolkit=ttk.Frame(self.tabs,padding=10)
+        for frame,label in [(self.dev,"Development Setup"),(self.db,"Database Servers"),(self.ws,"Project Workspaces"),(self.git,"Git Accounts & SSH"),(self.agents,"AI Agents"),(self.toolkit,"Developer Toolkit"),(self.back,"Backup & Recovery")]:
             self.tabs.add(frame,text=label)
-        self._dev_ui();self._db_ui();self._ws_ui();self._git_ui();self._agents_ui();self._backup_ui()
+        self._dev_ui();self._db_ui();self._ws_ui();self._git_ui();self._agents_ui();self._toolkit_ui();self._backup_ui()
     def create_desktop_shortcut(self):
         try:
             menu_launcher,desktop_launcher=install_desktop_shortcuts()
@@ -650,6 +650,167 @@ class App(tk.Tk):
             except OSError as exc:
                 self.gitstatus.config(text=f"Could not launch {name}: {exc}")
         messagebox.showerror("Terminal not found","No supported terminal emulator was found. Install a terminal emulator and try again.")
+
+    def _toolkit_ui(self):
+        ttk.Label(self.toolkit,text="DevPilot — Developer Productivity Toolkit",font=("Sans",16,"bold")).pack(anchor="w")
+        ttk.Label(self.toolkit,text="Manage output optimization, semantic code intelligence and coding-agent usage analytics.",foreground="#555").pack(anchor="w",pady=(2,10))
+        self.tool_tabs=ttk.Notebook(self.toolkit);self.tool_tabs.pack(fill="both",expand=True)
+        self.tool_overview=ttk.Frame(self.tool_tabs,padding=10)
+        self.tool_integrations=ttk.Frame(self.tool_tabs,padding=10)
+        self.tool_metrics=ttk.Frame(self.tool_tabs,padding=10)
+        self.tool_tabs.add(self.tool_overview,text="Overview")
+        self.tool_tabs.add(self.tool_integrations,text="Plugins / Integrations")
+        self.tool_tabs.add(self.tool_metrics,text="Metrics")
+        top=ttk.Frame(self.tool_overview);top.pack(fill="x")
+        ttk.Button(top,text="Refresh detection",command=self.refresh_toolkit).pack(side="right")
+        self.tool_tree=ttk.Treeview(self.tool_overview,columns=("status","version","integration"),show="tree headings",height=7)
+        for col,title,width in [("#0","Tool",210),("status","Installation",150),("version","Version",190),("integration","Integration / data status",300)]:
+            self.tool_tree.heading(col,text=title);self.tool_tree.column(col,width=width,anchor="w")
+        self.tool_tree.pack(fill="both",expand=True,pady=8)
+        self.tool_details=ttk.LabelFrame(self.tool_overview,text="Selected tool",padding=8);self.tool_details.pack(fill="x")
+        self.tool_detail_text=tk.StringVar(value="Select a tool to see its status and supported actions.")
+        ttk.Label(self.tool_details,textvariable=self.tool_detail_text,wraplength=900,justify="left").pack(anchor="w")
+        actions=ttk.Frame(self.tool_overview);actions.pack(fill="x",pady=8)
+        ttk.Button(actions,text="Run diagnostics",command=self.tool_diagnostics).pack(side="left")
+        ttk.Button(actions,text="Open config location",command=self.open_tool_config).pack(side="left",padx=6)
+        ttk.Button(actions,text="Initialize Serena in selected workspace",command=self.initialize_serena).pack(side="left",padx=6)
+        self.tool_tree.bind("<<TreeviewSelect>>",self._tool_selection_changed)
+        ttk.Label(self.tool_integrations,text="Detected client configuration files. Installed tools are not assumed to be connected.",foreground="#555").pack(anchor="w",pady=(0,8))
+        self.integration_tree=ttk.Treeview(self.tool_integrations,columns=("client","path","state"),show="headings",height=12)
+        for col,title,width in [("client","Client","170"),("path","Configuration location","550"),("state","Detection","180")]:
+            self.integration_tree.heading(col,text=title);self.integration_tree.column(col,width=int(width),anchor="w")
+        self.integration_tree.pack(fill="both",expand=True)
+        integ_actions=ttk.Frame(self.tool_integrations);integ_actions.pack(fill="x",pady=8)
+        ttk.Button(integ_actions,text="Refresh integrations",command=self.refresh_toolkit).pack(side="left")
+        ttk.Label(self.tool_metrics,text="Metrics are shown only when a local tool can provide them. Reports are run on demand; no background telemetry is invented.",foreground="#555",wraplength=900).pack(anchor="w",pady=(0,8))
+        metric_actions=ttk.Frame(self.tool_metrics);metric_actions.pack(fill="x")
+        ttk.Button(metric_actions,text="RTK savings report",command=lambda:self.run_tool_report("rtk")).pack(side="left")
+        ttk.Button(metric_actions,text="ccusage daily",command=lambda:self.run_tool_report("ccusage")).pack(side="left",padx=6)
+        ttk.Button(metric_actions,text="ccusage weekly",command=lambda:self.run_tool_report("ccusage-weekly")).pack(side="left",padx=6)
+        self.metrics_output=tk.Text(self.tool_metrics,height=20,wrap="word");self.metrics_output.pack(fill="both",expand=True,pady=8)
+        self.tool_status=tk.StringVar(value="Detection not yet refreshed.")
+        ttk.Label(self.tool_overview,textvariable=self.tool_status,foreground="#555").pack(anchor="w")
+
+    def refresh_toolkit(self):
+        if not hasattr(self,"tool_tree"):return
+        tools=[
+            ("rtk","RTK","rtk",["--version"]),
+            ("serena","Serena","serena",["--version"]),
+            ("ccusage","ccusage","ccusage",["--version"]),
+        ]
+        self.tool_records={}
+        self.tool_tree.delete(*self.tool_tree.get_children())
+        for ident,label,command,args in tools:
+            executable=shutil.which(command)
+            status="Not installed";version="—";integration="Not configured / not verified"
+            if executable:
+                status="Installed"
+                try:
+                    result=subprocess.run([executable]+args,capture_output=True,text=True,timeout=8,check=False)
+                    output=(result.stdout or result.stderr).strip().splitlines()
+                    if result.returncode==0 and output:version=output[0][:120]
+                    else:version="Version unavailable"
+                except (OSError,subprocess.TimeoutExpired):version="Version check failed"
+            if ident=="rtk":
+                config=HOME/".config/rtk"
+                integration="Config directory found" if config.exists() else "Executable detected; config not verified"
+            elif ident=="serena":
+                config=HOME/".serena"
+                integration="User Serena data found" if config.exists() else "Project MCP integration not verified"
+            else:
+                config=HOME/".config/ccusage"
+                integration="Usage CLI detected; source availability not verified" if executable else "Use npx ccusage on demand"
+            self.tool_records[ident]={"name":label,"executable":executable,"status":status,"version":version,"config":config,"integration":integration}
+            self.tool_tree.insert("","end",iid=ident,text=label,values=(status,version,integration))
+        if hasattr(self,"integration_tree"):
+            self.integration_tree.delete(*self.integration_tree.get_children())
+            candidates=[
+                ("OpenCode",HOME/".config/opencode/opencode.json"),
+                ("Claude Code",HOME/".claude/settings.json"),
+                ("Codex",HOME/".codex/config.toml"),
+            ]
+            for client,path in candidates:
+                state="Config file found" if path.is_file() else "Not detected"
+                self.integration_tree.insert("","end",values=(client,str(path),state))
+        self.tool_status.set("Detection refreshed. Executable presence is separate from verified plugin/MCP connectivity.")
+        self._tool_selection_changed()
+
+    def _tool_selection_changed(self,event=None):
+        if not hasattr(self,"tool_detail_text"):return
+        selected=self.tool_tree.selection()
+        record=self.tool_records.get(selected[0]) if selected else None
+        if not record:
+            self.tool_detail_text.set("Select a tool to see its status and supported actions.");return
+        self.tool_detail_text.set(
+            f"{record['name']}\\nInstallation: {record['status']}\\nVersion: {record['version']}\\n"
+            f"Integration: {record['integration']}\\nConfig/data location: {record['config']}\\n"
+            "Connection health is not inferred from installation."
+        )
+
+    def _selected_tool_record(self):
+        selected=self.tool_tree.selection()
+        if not selected:
+            messagebox.showinfo("Select a tool","Select RTK, Serena or ccusage first.");return None
+        return self.tool_records.get(selected[0])
+
+    def open_tool_config(self):
+        record=self._selected_tool_record()
+        if not record:return
+        path=record["config"]
+        path.mkdir(parents=True,exist_ok=True) if record["name"]=="RTK" and path==HOME/".config/rtk" else None
+        if not path.exists():
+            messagebox.showinfo("Location not found",f"No configuration/data location was detected at:\\n{path}");return
+        import subprocess
+        try:subprocess.Popen(["xdg-open",str(path)])
+        except OSError as exc:messagebox.showerror("Could not open location",str(exc))
+
+    def tool_diagnostics(self):
+        record=self._selected_tool_record()
+        if not record:return
+        lines=[f"{record['name']} diagnostics",f"Executable: {record['executable'] or 'not found'}",f"Version: {record['version']}",f"Config/data: {record['config']}",f"Integration: {record['integration']}"]
+        if record["executable"]:
+            lines.append(f"Resolved executable: {record['executable']}")
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0","\\n".join(lines))
+        self.tool_tabs.select(self.tool_metrics)
+
+    def initialize_serena(self):
+        selected=self.wst.selection()
+        if not selected:
+            messagebox.showinfo("Select workspace","Select a project in Project Workspaces first.");return
+        workspace=next((w for w in self.cfg.data["workspaces"] if w["id"]==selected[0]),None)
+        if not workspace:return
+        if not messagebox.askyesno("Initialize Serena",f"Run Serena project onboarding in:\\n{workspace['path']}\\n\\nThis may create or update project-local Serena configuration. Continue?"):return
+        executable=shutil.which("serena")
+        if not executable:
+            messagebox.showerror("Serena not installed","Install Serena first, then refresh Developer Toolkit.");return
+        try:
+            result=subprocess.run([executable,"project","generate-yml"],cwd=workspace["path"],capture_output=True,text=True,timeout=60,check=False)
+            output=(result.stdout or "")+"\\n"+(result.stderr or "")
+            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",output or f"Serena exited with code {result.returncode}.")
+            self.tool_tabs.select(self.tool_metrics)
+            if result.returncode==0:messagebox.showinfo("Serena onboarding completed","Serena command completed. Review its output and project configuration.")
+            else:messagebox.showwarning("Serena onboarding failed",f"Exit code: {result.returncode}\\n{output[-1800:]}")
+        except (OSError,subprocess.TimeoutExpired) as exc:messagebox.showerror("Serena onboarding failed",str(exc))
+
+    def run_tool_report(self,kind):
+        if kind=="rtk":
+            command=shutil.which("rtk")
+            args=[command,"gain"] if command else None
+        elif kind=="ccusage":
+            command=shutil.which("ccusage")
+            args=[command,"daily"] if command else None
+        else:
+            command=shutil.which("ccusage")
+            args=[command,"weekly"] if command else None
+        if not args:
+            messagebox.showinfo("Tool not installed",f"{kind} executable was not found on PATH. Install it first or add the CLI to PATH.");return
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Running {' '.join(args)}…\\n")
+        try:
+            result=subprocess.run(args,capture_output=True,text=True,timeout=60,check=False)
+            output=(result.stdout or "")+"\\n"+(result.stderr or "")
+            self.metrics_output.insert("end",output.strip() or f"No report output (exit code {result.returncode}).")
+            self.metrics_output.insert("end",f"\\n\\nExit code: {result.returncode}\\nSource: {command}\\nCollected: {datetime.now().isoformat(timespec='seconds')}")
+        except (OSError,subprocess.TimeoutExpired) as exc:self.metrics_output.insert("end",f"\\nReport failed: {exc}")
 
     def _backup_ui(self):
         ttk.Label(self.back,text="Creates timestamped copies before applying managed Git/SSH changes. Private SSH keys are excluded.",wraplength=900).pack(anchor="w")
