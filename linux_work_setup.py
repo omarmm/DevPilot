@@ -329,7 +329,7 @@ class App(tk.Tk):
         self.cfg=Config(); self.backup=Backup(); self.pkgmap={}
         self.agent_rows={}; self.agent_busy=False
         self.db_rows={}; self.db_busy=False
-        self._ui(); self.refresh_packages(); self.refresh_database_servers(); self.refresh_workspaces(); self.refresh_profiles(); self.refresh_agents()
+        self._ui(); self.refresh_packages(); self.refresh_database_servers(); self.refresh_workspaces(); self.refresh_profiles(); self.refresh_agents(); self.refresh_toolkit()
     def _ui(self):
         style=ttk.Style(self)
         try:style.theme_use("clam")
