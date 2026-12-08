@@ -939,10 +939,10 @@ class App(tk.Tk):
         if not sel:messagebox.showinfo("Select a tool","Select RTK, Serena or ccusage first.");return None
         return self.tool_records.get(sel[0])
 
-    def _run_tool_async(self,command,timeout,callback):
+    def _run_tool_async(self,command,timeout,callback,cwd=None):
         def worker():
             try:
-                result=subprocess.run(command,capture_output=True,text=True,timeout=timeout,check=False);code=result.returncode;out=(result.stdout or "")+"\n"+(result.stderr or "")
+                result=subprocess.run(command,cwd=cwd,capture_output=True,text=True,timeout=timeout,check=False);code=result.returncode;out=(result.stdout or "")+"\n"+(result.stderr or "")
             except (OSError,subprocess.TimeoutExpired) as exc:code=1;out=str(exc)
             try:self.after(0,lambda:callback(code,out))
             except tk.TclError:pass
@@ -1050,7 +1050,7 @@ class App(tk.Tk):
         if not messagebox.askyesno("Initialize Serena",f"Generate Serena project config in:\n{workspace['path']}?"):return
         exe=shutil.which("serena")
         if not exe:messagebox.showerror("Serena not installed","Install Serena first.");return
-        self._run_tool_async([exe,"project","generate-yml"],120,lambda code,out:self._serena_setup_done(workspace,code,out))
+        self._run_tool_async([exe,"project","generate-yml"],120,lambda code,out:self._serena_setup_done(workspace,code,out),cwd=workspace["path"])
 
     def _serena_setup_done(self,workspace,code,out):
         path=Path(workspace["path"])/".serena"/"project.yml"
