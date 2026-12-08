@@ -435,6 +435,53 @@ def summarize_ccusage_json(payload):
             "unpriced_models":unpriced}
 
 
+
+def claude_mem_data_dir(home=None, environ=None):
+    home=Path(home or HOME).expanduser()
+    environ=os.environ if environ is None else environ
+    configured=environ.get("CLAUDE_MEM_DATA_DIR","").strip()
+    return Path(configured).expanduser() if configured else home/".claude-mem"
+
+
+def claude_mem_worker_port(data_dir):
+    try:
+        port=int((Path(data_dir)/".worker.port").read_text(encoding="utf-8").strip())
+        return port if 1 <= port <= 65535 else None
+    except (OSError,ValueError):
+        return None
+
+
+def claude_mem_opencode_state(home=None):
+    home=Path(home or HOME).expanduser()
+    config=home/".config"/"opencode"/"opencode.json"
+    plugin=home/".config"/"opencode"/"plugins"/"claude-mem.js"
+    if plugin.is_file():return "Plugin file detected",plugin
+    if config.is_file():
+        try:
+            data=json.loads(config.read_text(encoding="utf-8"))
+            entries=data.get("plugin",[]) if isinstance(data,dict) else []
+            if isinstance(entries,list) and any("claude-mem" in str(x).lower() for x in entries):
+                return "Plugin reference detected",config
+        except (OSError,json.JSONDecodeError):
+            return "Config present; format not verified",config
+    return "Not configured",config
+
+
+def claude_mem_claude_code_state(home=None):
+    root=Path(home or HOME).expanduser()/".claude"/"plugins"
+    if not root.is_dir():return "Not configured",root
+    try:
+        for candidate in root.rglob("claude-mem"):
+            if candidate.is_dir():return "Plugin directory detected",candidate
+        for candidate in root.rglob("hooks.json"):
+            try:
+                if "claude-mem" in candidate.read_text(encoding="utf-8").lower():
+                    return "Hook reference detected",candidate
+            except OSError:continue
+    except OSError:pass
+    return "Not detected",root
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title("DevPilot — v"+APP_VERSION)
@@ -840,7 +887,7 @@ class App(tk.Tk):
 
     def _toolkit_ui(self):
         ttk.Label(self.toolkit,text="DevPilot — Developer Productivity Toolkit",font=("Sans",16,"bold")).pack(anchor="w")
-        ttk.Label(self.toolkit,text="RTK output optimization • Serena semantic engine • ccusage usage analytics",foreground="#555").pack(anchor="w",pady=(2,10))
+        ttk.Label(self.toolkit,text="RTK output optimization • Serena semantic engine • ccusage usage analytics • claude-mem persistent memory",foreground="#555").pack(anchor="w",pady=(2,10))
         self.tool_tabs=ttk.Notebook(self.toolkit);self.tool_tabs.pack(fill="both",expand=True)
         self.tool_overview=ttk.Frame(self.tool_tabs,padding=10);self.tool_integrations=ttk.Frame(self.tool_tabs,padding=10);self.tool_metrics=ttk.Frame(self.tool_tabs,padding=10)
         self.tool_tabs.add(self.tool_overview,text="Overview");self.tool_tabs.add(self.tool_integrations,text="Plugins / Integrations");self.tool_tabs.add(self.tool_metrics,text="Metrics")
@@ -856,6 +903,8 @@ class App(tk.Tk):
         ttk.Button(actions,text="Configure integration",command=self.configure_selected_tool).pack(side="left",padx=6)
         ttk.Button(actions,text="Diagnostics",command=self.tool_diagnostics).pack(side="left",padx=6)
         ttk.Button(actions,text="Open data / config",command=self.open_tool_config).pack(side="left",padx=6)
+        ttk.Button(actions,text="Worker health",command=self.check_claude_mem_health).pack(side="left",padx=6)
+        ttk.Button(actions,text="Disable telemetry",command=self.disable_claude_mem_telemetry).pack(side="left",padx=6)
         ttk.Label(self.tool_integrations,text="Configure RTK and Serena for supported clients. Existing JSON settings are backed up and merged; unsupported JSONC files are left untouched.",foreground="#555",wraplength=950).pack(anchor="w",pady=(0,8))
         clientrow=ttk.Frame(self.tool_integrations);clientrow.pack(fill="x",pady=4)
         ttk.Label(clientrow,text="Agent client:").pack(side="left")
@@ -871,6 +920,8 @@ class App(tk.Tk):
         ia=ttk.Frame(self.tool_integrations);ia.pack(fill="x")
         ttk.Button(ia,text="Open selected config",command=self.open_selected_integration_config).pack(side="left")
         ttk.Button(ia,text="Initialize Serena in selected workspace",command=self.initialize_serena).pack(side="left",padx=6)
+        ttk.Button(ia,text="Install claude-mem for OpenCode",command=self.install_claude_mem_opencode).pack(side="left",padx=6)
+        ttk.Button(ia,text="Install claude-mem for Claude Code",command=self.install_claude_mem_claude).pack(side="left",padx=6)
         ttk.Label(self.tool_metrics,text="Usage is collected directly from local CLIs. Missing cost fields are reported as unavailable; they are never treated as zero.",foreground="#555",wraplength=960).pack(anchor="w",pady=(0,8))
         mb=ttk.Frame(self.tool_metrics);mb.pack(fill="x")
         ttk.Button(mb,text="RTK savings report",command=lambda:self.run_tool_report("rtk")).pack(side="left")
@@ -908,7 +959,7 @@ class App(tk.Tk):
 
     def refresh_toolkit(self):
         if not hasattr(self,"tool_tree"):return
-        definitions=[("rtk","RTK","rtk",HOME/".config"/"rtk"),("serena","Serena","serena",HOME/".serena"),("ccusage","ccusage","ccusage",HOME/".config"/"ccusage")]
+        definitions=[("rtk","RTK","rtk",HOME/".config"/"rtk"),("serena","Serena","serena",HOME/".serena"),("ccusage","ccusage","ccusage",HOME/".config"/"ccusage"),("claude-mem","claude-mem","claude-mem",claude_mem_data_dir())]
         self.tool_records={};self.tool_tree.delete(*self.tool_tree.get_children());linked={"rtk":[],"serena":[]};rows=self._client_integration_rows()
         for name,path,state,detail in rows:
             if "RTK" in name and state=="Configured":linked["rtk"].append(name.split(" — ")[0])
@@ -921,6 +972,12 @@ class App(tk.Tk):
                 except (OSError,subprocess.TimeoutExpired):version="Check failed"
             setup=("Configured in "+", ".join(sorted(set(linked[key]))) if linked.get(key) else "No client integration detected")
             if key=="ccusage":setup="CLI ready; reports queried on demand" if exe else "Use npx ccusage or install globally"
+            if key=="claude-mem":
+                oc_state,_=claude_mem_opencode_state();cc_state,_=claude_mem_claude_code_state();data_dir=claude_mem_data_dir();port=claude_mem_worker_port(data_dir)
+                install="Installed" if exe else ("Data found" if data_dir.is_dir() else "Not installed")
+                setup="OpenCode: "+oc_state+" | Claude Code: "+cc_state+" | Worker port: "+str(port or "unknown")
+                version="Launcher detected" if exe else "Use npx claude-mem"
+                config=data_dir
             self.tool_records[key]={"name":label,"exe":exe,"install":install,"version":version,"setup":setup,"config":config}
             self.tool_tree.insert("","end",iid=key,text=label,values=(install,setup,version))
         self.integration_tree.delete(*self.integration_tree.get_children())
@@ -953,9 +1010,10 @@ class App(tk.Tk):
         if not r:return
         commands={"RTK":(["sh","-c","curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh"],"curl"),
                   "Serena":(["uv","tool","install","-p","3.13","serena-agent"],"uv"),
-                  "ccusage":(["npm","install","-g","ccusage"],"npm")}
+                  "ccusage":(["npm","install","-g","ccusage"],"npm"),
+                  "claude-mem":(["npx","--yes","claude-mem","install"],"npx")}
         cmd,manager=commands[r["name"]]
-        if r["install"]=="Installed":cmd={"RTK":cmd,"Serena":["uv","tool","upgrade","serena-agent"],"ccusage":["npm","update","-g","ccusage"]}[r["name"]]
+        if r["install"]=="Installed" and r["name"]!="claude-mem":cmd={"RTK":cmd,"Serena":["uv","tool","upgrade","serena-agent"],"ccusage":["npm","update","-g","ccusage"]}[r["name"]]
         if not shutil.which(manager):messagebox.showerror("Package manager missing",f"Required command not found: {manager}");return
         if not messagebox.askyesno("Install / Update "+r["name"],"Run this command?\n\n"+shlex.join(cmd)):return
         self._run_tool_async(cmd,300,lambda code,out:self._tool_install_done(r["name"],code,out))
@@ -970,6 +1028,7 @@ class App(tk.Tk):
         if not r:return
         if r["name"]=="RTK":self.configure_rtk_client()
         elif r["name"]=="Serena":self.configure_serena_opencode()
+        elif r["name"]=="claude-mem":self.install_claude_mem_opencode()
         else:messagebox.showinfo("ccusage","ccusage reads supported local coding-agent usage logs; it is not an MCP plugin. Use Metrics for usage reports.")
 
     def configure_rtk_client(self):
@@ -1090,6 +1149,69 @@ class App(tk.Tk):
             except ValueError as exc:self.metrics_output.insert("1.0",f"{exc}\n\nRaw output:\n{out[:16000]}")
         else:self.metrics_output.insert("1.0",f"Command failed (exit {code}): {shlex.join(cmd)}\n\n{out[-9000:]}")
         self.tool_tabs.select(self.tool_metrics)
+
+    def _launch_claude_mem_installer(self,command,title):
+        if not shutil.which("npx"):
+            messagebox.showerror("Node.js / npx missing","Install Node.js 20.19+ (or 22.12+) and npm, then refresh.")
+            return
+        if not messagebox.askyesno(title,"This opens an interactive installer in a terminal. Review its agent and provider choices there. DevPilot will not choose a memory provider or enable cloud sync for you.\n\n"+shlex.join(command)):
+            return
+        shell_command=shlex.join(command)+"; rc=$?; printf '\\nInstaller exited with code %s.\\n' \"$rc\"; read -r -n 1 -s -p 'Press any key to close…'"
+        terminal_specs=[
+            ("x-terminal-emulator",lambda term:[term,"-e","bash","-lc",shell_command]),
+            ("gnome-terminal",lambda term:[term,"--","bash","-lc",shell_command]),
+            ("konsole",lambda term:[term,"-e","bash","-lc",shell_command]),
+            ("kitty",lambda term:[term,"bash","-lc",shell_command]),
+            ("alacritty",lambda term:[term,"-e","bash","-lc",shell_command]),
+        ]
+        for name,builder in terminal_specs:
+            terminal=shutil.which(name)
+            if not terminal:continue
+            try:
+                process=subprocess.Popen(builder(terminal),cwd=str(HOME),start_new_session=True)
+                self.tool_status.set(title+" started in "+name+". Complete setup, then refresh.")
+                def refresh_after_install():
+                    process.wait()
+                    try:self.after(0,self.refresh_toolkit)
+                    except tk.TclError:pass
+                threading.Thread(target=refresh_after_install,daemon=True).start()
+                return
+            except OSError as exc:self.tool_status.set("Could not launch "+name+": "+str(exc))
+        messagebox.showerror("Terminal not found","No supported terminal emulator found. Install x-terminal-emulator or another supported terminal.")
+
+    def install_claude_mem_opencode(self):
+        self._launch_claude_mem_installer(["npx","--yes","claude-mem","install","--ide","opencode"],"Install claude-mem for OpenCode")
+
+    def install_claude_mem_claude(self):
+        self._launch_claude_mem_installer(["npx","--yes","claude-mem","install"],"Install claude-mem")
+
+    def check_claude_mem_health(self):
+        data_dir=claude_mem_data_dir();port=claude_mem_worker_port(data_dir)
+        if not port:
+            messagebox.showinfo("Worker not detected","No valid .worker.port file found in "+str(data_dir)+". The worker may not have started.")
+            return
+        url="http://127.0.0.1:"+str(port)+"/api/health"
+        def worker():
+            try:
+                import urllib.request
+                with urllib.request.urlopen(url,timeout=3) as response:
+                    status=response.status;body=response.read(4096).decode("utf-8","replace")
+                result=(status,body,None)
+            except Exception as exc:result=(None,"",str(exc))
+            def finish():
+                status,body,error=result
+                if error:messagebox.showwarning("claude-mem worker unavailable","Local health request failed:\n"+error+"\n\nMemory data was not changed.")
+                else:
+                    self.metrics_output.delete("1.0","end")
+                    self.metrics_output.insert("1.0","claude-mem worker health\nURL: "+url+"\nHTTP: "+str(status)+"\n\n"+body)
+                    self.tool_tabs.select(self.tool_metrics)
+            try:self.after(0,finish)
+            except tk.TclError:pass
+        threading.Thread(target=worker,daemon=True).start()
+        self.tool_status.set("Checking local claude-mem worker…")
+
+    def disable_claude_mem_telemetry(self):
+        self._launch_claude_mem_installer(["npx","--yes","claude-mem","telemetry","disable"],"Disable claude-mem anonymous telemetry")
 
     def _backup_ui(self):
         ttk.Label(self.back,text="Creates timestamped copies before applying managed Git/SSH changes. Private SSH keys are excluded.",wraplength=900).pack(anchor="w")
