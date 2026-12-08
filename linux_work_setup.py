@@ -952,7 +952,7 @@ class App(tk.Tk):
     def install_selected_tool(self):
         r=self._selected_tool()
         if not r:return
-        commands={"RTK":(["cargo","install","--git","https://github.com/rtk-ai/rtk","--branch","master","rtk"],"cargo"),
+        commands={"RTK":(["sh","-c","curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh"],"curl"),
                   "Serena":(["uv","tool","install","-p","3.13","serena-agent"],"uv"),
                   "ccusage":(["npm","install","-g","ccusage"],"npm")}
         cmd,manager=commands[r["name"]]
@@ -977,7 +977,7 @@ class App(tk.Tk):
         exe=shutil.which("rtk")
         if not exe:messagebox.showerror("RTK not installed","Install RTK first.");return
         client=self.tool_client.get()
-        commands={"Claude Code":[exe,"init","--global","--auto-patch"],"OpenCode":[exe,"init","--global","--opencode"],"Codex":[exe,"init","--global","--codex"]}
+        commands={"Claude Code":[exe,"init","-g"],"OpenCode":[exe,"init","-g","--opencode"],"Codex":[exe,"init","-g","--codex"]}
         cmd=commands[client];targets=[HOME/".claude"/"settings.json",HOME/".claude"/"CLAUDE.md",HOME/".config"/"opencode"/"plugins"/"rtk.ts",HOME/".codex"/"hooks.json",HOME/".codex"/"AGENTS.md"]
         if not messagebox.askyesno("Configure RTK",f"Install RTK integration for {client}?\\n\\n{shlex.join(cmd)}\\n\\nRelated config files will be backed up."):return
         try:backup=self.backup.create(extra_files=targets)
