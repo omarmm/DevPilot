@@ -3,11 +3,12 @@
 from __future__ import annotations
 import json, os, re, shlex, shutil, subprocess, threading, uuid
 from pathlib import Path
+from urllib.parse import urlparse
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION="0.3.5-preview"
+APP_VERSION="0.3.4-preview"
 HOME=Path.home()
 APP_DIR=HOME/".config/linux-work-setup"
 CONFIG_FILE=APP_DIR/"config.json"
@@ -210,6 +211,22 @@ def build_mysql_user_sql(username, password, privilege_mode, database=""):
         + "\nFLUSH PRIVILEGES;\n"
     )
 
+
+def ssh_key_settings_url(host):
+    """Resolve the SSH public-key settings page from a Git hosting domain."""
+    value=(host or "").strip()
+    if not value:
+        raise ValueError("Git host is required.")
+    parsed=urlparse(value if "://" in value else "//"+value)
+    hostname=(parsed.hostname or "").lower().rstrip(".")
+    if hostname=="github.com":
+        return "https://github.com/settings/keys"
+    if hostname=="gitlab.com":
+        return "https://gitlab.com/-/profile/keys"
+    if not hostname:
+        raise ValueError("Git host must be a valid hostname.")
+    # For self-hosted GitLab, the standard profile SSH-key route is used.
+    return f"https://{hostname}/-/profile/keys"
 
 
 def _validate_access_credentials(username,password):
@@ -657,7 +674,7 @@ class App(tk.Tk):
         ttk.Button(row,text="Add Git account",command=self.add_profile).pack(side="left")
         ttk.Button(row,text="Edit selected",command=self.edit_profile).pack(side="left",padx=6)
         ttk.Button(row,text="Remove selected",command=self.remove_profile).pack(side="left")
-        ttk.Button(row,text="Generate SSH key",command=self.generate_key).pack(side="left",padx=6)
+        ttk.Button(row,text="Set up SSH…",command=self.setup_ssh).pack(side="left",padx=6)
         ttk.Button(row,text="Apply Git / SSH configuration",command=self.apply_git).pack(side="left")
         ttk.Button(row,text="Apply to project folder…",command=self.apply_git_to_folder).pack(side="left",padx=(6,0))
         ttk.Button(row,text="Set up HTTPS authentication",command=self.setup_https_authentication).pack(side="left",padx=(6,0))
@@ -1228,6 +1245,101 @@ class App(tk.Tk):
             messagebox.showerror("ssh-keygen failed",proc.stderr or proc.stdout);return
         os.chmod(key,0o600);os.chmod(Path(str(key)+".pub"),0o644)
         messagebox.showinfo("SSH key generated",f"Public key:\n{key}.pub\n\nAdd this public key to {p['host']} account. Private key stays on this device.")
+        self.refresh_profiles()
+    def setup_ssh(self):
+        """Guide an SSH profile through key registration, agent loading and testing."""
+        p=self.selected_profile()
+        if not p:return
+        if p.get("auth")!="ssh":
+            messagebox.showinfo("HTTPS profile","Select an SSH profile to use this setup wizard.")
+            return
+        host=(p.get("host") or "github.com").strip()
+        if not host or any(ch in host for ch in "/\\ \t\r\n"):
+            messagebox.showerror("Invalid Git host","The profile's Git host is invalid.")
+            return
+        key=Path(p.get("key_path","")).expanduser()
+        pub=Path(str(key)+".pub")
+        win=tk.Toplevel(self);win.title("SSH setup — "+p["name"]);win.transient(self);win.grab_set()
+        win.geometry("650x420");win.minsize(570,380)
+        ttk.Label(win,text="Set up SSH for "+p["name"],font=("Sans",14,"bold")).pack(anchor="w",padx=16,pady=(16,4))
+        ttk.Label(win,text=f"Host: {host}    •    SSH alias: {p.get('host_alias','')}",foreground="#555").pack(anchor="w",padx=16)
+        status=tk.StringVar(value="Step 1 — create or use your SSH key.")
+        ttk.Label(win,textvariable=status,wraplength=600).pack(anchor="w",padx=16,pady=10)
+        details=tk.Text(win,height=7,wrap="word");details.pack(fill="both",expand=True,padx=16,pady=4)
+        details.insert("1.0",f"Private key (keep secret): {key}\nPublic key (add to {host}): {pub}\n\nNever share the private key.")
+        details.configure(state="disabled")
+        def generate():
+            if key.exists():
+                status.set("Existing key preserved. Continue with Copy public key.");return
+            key.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            result=subprocess.run(["ssh-keygen","-t","ed25519","-C",p["email"],"-f",str(key)],input="\n\n",capture_output=True,text=True,check=False)
+            if result.returncode:
+                messagebox.showerror("Key generation failed",result.stderr or result.stdout);return
+            os.chmod(key,0o600);os.chmod(pub,0o644)
+            status.set("Key generated. Copy the public key and register it with your hosting account.");self.refresh_profiles()
+        def copy_public():
+            if not pub.is_file():messagebox.showinfo("Public key missing","Generate the SSH key first.");return
+            self.clipboard_clear();self.clipboard_append(pub.read_text(encoding="utf-8").strip());self.update()
+            status.set("Public key copied. Add it to your hosting account, then return here.")
+        def open_settings():
+            import webbrowser
+            try:
+                url=ssh_key_settings_url(host)
+            except ValueError as exc:
+                messagebox.showerror("Invalid Git host",str(exc));return
+            webbrowser.open(url);status.set(f"Add the copied public key on {url}, then return here.")
+        def add_agent():
+            if not key.is_file():messagebox.showinfo("Key missing","Generate or select an existing key first.");return
+            if not os.environ.get("SSH_AUTH_SOCK"):
+                try:
+                    agent=subprocess.run(["ssh-agent","-s"],capture_output=True,text=True,check=False,timeout=10)
+                    if agent.returncode:raise RuntimeError(agent.stderr.strip() or "ssh-agent could not start")
+                    sock=re.search(r"SSH_AUTH_SOCK=([^;]+);",agent.stdout)
+                    pid=re.search(r"SSH_AGENT_PID=([0-9]+);",agent.stdout)
+                    if not sock or not pid:raise RuntimeError("ssh-agent did not return its socket and PID")
+                    os.environ["SSH_AUTH_SOCK"]=sock.group(1);os.environ["SSH_AGENT_PID"]=pid.group(1)
+                except (OSError,subprocess.TimeoutExpired,RuntimeError) as exc:
+                    messagebox.showerror("SSH agent unavailable",f"Could not start ssh-agent: {exc}");return
+            result=subprocess.run(["ssh-add",str(key)],capture_output=True,text=True,check=False,timeout=20)
+            if result.returncode:messagebox.showerror("Could not add key to agent",(result.stderr or result.stdout or "ssh-add failed").strip());return
+            status.set("Private key loaded into ssh-agent.")
+        def apply_alias():
+            if not key.is_file():messagebox.showinfo("Key missing","Generate or select the SSH key first.");return
+            try:
+                backup=self.backup.create(extra_files=[HOME/".ssh"/"config"])
+                sshlines=[SSH_BEGIN]
+                for profile in self.cfg.data["git_profiles"]:
+                    if profile.get("auth")!="ssh":continue
+                    profile_key=Path(profile.get("key_path","")).expanduser()
+                    sshlines += [f"Host {profile['host_alias']}",f"    HostName {profile['host']}","    User git",f"    IdentityFile {profile_key}","    IdentitiesOnly yes",""]
+                sshlines.append(SSH_END)
+                SafeConfigEditor.replace_block(HOME/".ssh"/"config",SSH_BEGIN,SSH_END,"\n".join(sshlines));os.chmod(HOME/".ssh",0o700)
+                status.set(f"SSH alias applied. Backup: {backup}")
+            except Exception as exc:messagebox.showerror("Could not configure SSH",str(exc))
+        def test_connection():
+            if not key.is_file():messagebox.showinfo("Key missing","Generate or select the SSH key first.");return
+            alias=p.get("host_alias","")
+            if not alias:messagebox.showerror("Missing SSH alias","Edit this profile and set an SSH host alias first.");return
+            try:
+                result=subprocess.run(["ssh","-T","-o","BatchMode=yes","-o","ConnectTimeout=10",f"git@{alias}"],capture_output=True,text=True,check=False,timeout=15)
+            except (OSError,subprocess.TimeoutExpired) as exc:messagebox.showerror("SSH test failed",str(exc));return
+            output=((result.stdout or "")+"\n"+(result.stderr or "")).strip()
+            ok="successfully authenticated" in output.lower() or "welcome to gitlab" in output.lower()
+            if ok:
+                status.set("SUCCESS — SSH authentication verified.");messagebox.showinfo("SSH connection verified",output[-1800:])
+            else:
+                status.set("Connection not verified. Check key registration, agent, host key, and alias.")
+                messagebox.showwarning("SSH connection not verified",(output or "No SSH response. Check agent, host key, alias and public-key registration.")[-2200:])
+        row1=ttk.Frame(win);row1.pack(fill="x",padx=16,pady=8)
+        ttk.Button(row1,text="1. Generate key",command=generate).pack(side="left",padx=3)
+        ttk.Button(row1,text="Copy public key",command=copy_public).pack(side="left",padx=3)
+        ttk.Button(row1,text="Open host settings",command=open_settings).pack(side="left",padx=3)
+        row2=ttk.Frame(win);row2.pack(fill="x",padx=16,pady=(0,14))
+        ttk.Button(row2,text="Add key to agent",command=add_agent).pack(side="left",padx=3)
+        ttk.Button(row2,text="Apply SSH alias",command=apply_alias).pack(side="left",padx=3)
+        ttk.Button(row2,text="Test connection",command=test_connection).pack(side="left",padx=3)
+        ttk.Button(row2,text="Close",command=win.destroy).pack(side="right")
+        if key.is_file():status.set("Existing key detected. Copy/register the public key, load it into the agent, apply alias, then test.")
         self.refresh_profiles()
     def assign_profile(self):
         sel=self.wst.selection()
