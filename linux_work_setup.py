@@ -3,6 +3,7 @@
 from __future__ import annotations
 import json, os, re, shlex, shutil, subprocess, threading, uuid
 from pathlib import Path
+from urllib.parse import urlparse
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
@@ -211,6 +212,78 @@ def build_mysql_user_sql(username, password, privilege_mode, database=""):
     )
 
 
+def ssh_key_settings_url(host):
+    """Resolve the SSH public-key settings page from a Git hosting domain."""
+    value=(host or "").strip()
+    if not value:
+        raise ValueError("Git host is required.")
+    parsed=urlparse(value if "://" in value else "//"+value)
+    hostname=(parsed.hostname or "").lower().rstrip(".")
+    if hostname=="github.com":
+        return "https://github.com/settings/keys"
+    if hostname=="gitlab.com":
+        return "https://gitlab.com/-/profile/keys"
+    if not hostname:
+        raise ValueError("Git host must be a valid hostname.")
+    # For self-hosted GitLab, the standard profile SSH-key route is used.
+    return f"https://{hostname}/-/profile/keys"
+
+
+def _validate_access_credentials(username,password):
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,32}",username or ""):
+        raise ValueError("Username must contain 1–32 letters, digits, or underscores.")
+    if not 12<=len(password)<=128:
+        raise ValueError("Password must be between 12 and 128 characters.")
+
+
+def _sql_string_literal(value):
+    value=str(value)
+    if any(ord(ch)<32 or ord(ch)==127 for ch in value):
+        raise ValueError("Control characters are not allowed.")
+    return "'" + value.replace("'","''") + "'"
+
+
+def build_postgresql_user_sql(username,password,database):
+    """Create a local PostgreSQL login scoped to one existing database."""
+    _validate_access_credentials(username,password)
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,63}",database or ""):
+        raise ValueError("Database name must contain 1–63 letters, digits, or underscores.")
+    role='"'+username+'"'
+    db='"'+database+'"'
+    return (
+        f"CREATE ROLE {role} WITH LOGIN PASSWORD {_sql_string_literal(password)};\n"
+        f"GRANT CONNECT ON DATABASE {db} TO {role};\n"
+        f"GRANT USAGE, CREATE ON SCHEMA public TO {role};\n"
+        f"GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO {role};\n"
+        f"GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO {role};\n"
+    )
+
+
+def build_redis_acl_command(username,password,key_pattern):
+    """Build a RESP command for a non-admin Redis application ACL user."""
+    _validate_access_credentials(username,password)
+    if (not re.fullmatch(r"[A-Za-z0-9:_*.-]{1,128}",key_pattern or "")
+            or key_pattern.startswith("*") or key_pattern=="*"):
+        raise ValueError("Key pattern must start with a literal prefix and may contain letters, digits, colon, underscore, dot, hyphen, and *.")
+    args=["ACL","SETUSER",username,"reset","on",">"+password,"~"+key_pattern,
+          "+@read","+@write","+@connection","+@transaction"]
+    chunks=[f"*{len(args)}\r\n"]
+    for arg in args:
+        chunks.append(f"${len(arg.encode('utf-8'))}\r\n")
+        chunks.append(arg+"\r\n")
+    return "".join(chunks)
+
+
+
+def redis_acl_user_exists(acl_list,username):
+    """Return whether ACL LIST contains the exact Redis username."""
+    return any(
+        line.startswith("user "+username+" ")
+        or line=="user "+username
+        for line in acl_list.splitlines()
+    )
+
+
 def github_cli_auth_status(profile):
     """Return (label, detail) for the selected GitHub account without exposing credentials."""
     if not shutil.which("gh"):
@@ -317,6 +390,52 @@ def install_desktop_shortcuts():
             pass
     return launcher,desktop_launcher
 
+
+def update_opencode_serena_config(content, command=None, enabled=None):
+    """Merge Serena into valid OpenCode JSON without dropping unrelated settings."""
+    try:data=json.loads(content) if content.strip() else {}
+    except json.JSONDecodeError as exc:raise ValueError("OpenCode config is not strict JSON; JSONC/comments are left untouched.") from exc
+    if not isinstance(data,dict):raise ValueError("OpenCode config root must be a JSON object.")
+    mcp=data.setdefault("mcp",{})
+    if not isinstance(mcp,dict):raise ValueError("OpenCode 'mcp' setting must be a JSON object.")
+    entry=mcp.get("serena",{})
+    if not isinstance(entry,dict):raise ValueError("Existing OpenCode Serena entry is not an object.")
+    entry=dict(entry);entry.setdefault("type","local")
+    if command is not None:entry["command"]=list(command)
+    if enabled is not None:entry["enabled"]=bool(enabled)
+    mcp["serena"]=entry
+    return json.dumps(data,indent=2,ensure_ascii=False)+"\n"
+
+
+def summarize_ccusage_json(payload):
+    """Extract fields supplied by ccusage; never infer missing prices."""
+    try:data=json.loads(payload)
+    except (TypeError,json.JSONDecodeError) as exc:raise ValueError("ccusage did not return valid JSON.") from exc
+    if not isinstance(data,dict):raise ValueError("Unexpected ccusage JSON shape.")
+    rows=[]
+    for key in ("daily","weekly","monthly","session","blocks"):
+        value=data.get(key)
+        if isinstance(value,list):rows.extend(x for x in value if isinstance(x,dict))
+        elif isinstance(value,dict):rows.append(value)
+    totals=data.get("totals") if isinstance(data.get("totals"),dict) else None
+    if totals is None:
+        for row in rows:
+            if isinstance(row.get("totals"),dict):totals=row["totals"];break
+    if totals is None:
+        totals={}
+        for row in rows:
+            for key in ("inputTokens","outputTokens","cacheCreationTokens","cacheReadTokens","totalTokens","totalCost","costUSD","cost"):
+                if isinstance(row.get(key),(int,float)):totals[key]=totals.get(key,0)+row[key]
+    token_keys=("inputTokens","outputTokens","cacheCreationTokens","cacheReadTokens","totalTokens")
+    tokens={key:totals[key] for key in token_keys if isinstance(totals.get(key),(int,float))}
+    cost={key:totals[key] for key in ("totalCost","costUSD","cost") if isinstance(totals.get(key),(int,float))}
+    metadata=data.get("metadata") if isinstance(data.get("metadata"),dict) else {}
+    unpriced=metadata.get("unpricedModels") or metadata.get("unknownModels") or data.get("unpricedModels") or []
+    return {"rows":len(rows),"tokens":tokens,"cost":cost,
+            "pricing_note":"Cost fields returned by source; pricing coverage is not independently verified." if cost else "No cost field returned; cost is unavailable, not zero.",
+            "unpriced_models":unpriced}
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title("DevPilot — v"+APP_VERSION)
@@ -405,8 +524,21 @@ class App(tk.Tk):
         self.db_enable_btn.pack(side="left",padx=(7,0))
         self.db_disable_btn=ttk.Button(actions,text="Disable at boot",command=lambda:self.database_service_action("disable"))
         self.db_disable_btn.pack(side="left",padx=(7,0))
-        self.db_access_btn=ttk.Button(actions,text="Configure MySQL Access…",command=self.configure_mysql_access)
-        self.db_access_btn.pack(side="left",padx=(7,0))
+        access_actions=ttk.Frame(self.db);access_actions.pack(fill="x",pady=(4,0))
+        ttk.Label(access_actions,text="Access configuration:").pack(side="left",padx=(0,8))
+        self.db_access_buttons={}
+        for server_id,label in (
+            ("mysql","Configure MySQL Access…"),
+            ("mariadb","Configure MariaDB Access…"),
+            ("postgresql","Configure PostgreSQL Access…"),
+            ("redis","Configure Redis ACL…"),
+        ):
+            button=ttk.Button(
+                access_actions,text=label,
+                command=lambda sid=server_id:self.configure_database_access(sid)
+            )
+            button.pack(side="left",padx=(0,6))
+            self.db_access_buttons[server_id]=button
         self.db_service_buttons=[self.db_start_btn,self.db_stop_btn,self.db_restart_btn,self.db_enable_btn,self.db_disable_btn]
         self.db_progress=ttk.Progressbar(self.db,mode="indeterminate")
         self.db_progress.pack(fill="x",pady=(8,3))
@@ -419,24 +551,44 @@ class App(tk.Tk):
 
 
     def configure_mysql_access(self):
-        record=self.db_rows.get("mysql")
-        if not record or record.get("package_state")=="Not installed":
-            messagebox.showinfo("MySQL is not installed","Install MySQL Server first, then configure database access.")
+        """Backward-compatible entry point for the MySQL access button."""
+        self.configure_database_access("mysql")
+
+    def configure_database_access(self,server_id):
+        labels={"mysql":"MySQL","mariadb":"MariaDB","postgresql":"PostgreSQL","redis":"Redis"}
+        label=labels.get(server_id)
+        if not label:return
+        record=self.db_rows.get(server_id)
+        if not record or not record.get("managed") or record.get("package_state")=="Not installed":
+            messagebox.showinfo(f"{label} is not installed",f"Install the {label} Server first, then configure access.")
             return
         if record.get("active")!="active":
-            messagebox.showinfo("MySQL is not running","Start MySQL Server before configuring an account.")
+            messagebox.showinfo(f"{label} is not running",f"Start the {label} Server before configuring access.")
             return
-        if not shutil.which("pkexec") or not shutil.which("mysql"):
-            messagebox.showerror("Required tools missing","DevPilot needs pkexec and the MySQL command-line client.")
+        binaries={"mysql":("mysql",),"mariadb":("mariadb","mysql"),"postgresql":("psql",),"redis":("redis-cli",)}
+        executable=next((shutil.which(name) for name in binaries[server_id] if shutil.which(name)),None)
+        if not shutil.which("pkexec") or not executable:
+            messagebox.showerror("Required tools missing",f"DevPilot needs pkexec and a client executable ({', '.join(binaries[server_id])}).")
             return
+
         dialog=tk.Toplevel(self)
-        dialog.title("Configure MySQL Access")
+        dialog.title(f"Configure {label} Access")
         dialog.transient(self);dialog.grab_set();dialog.resizable(False,False)
         body=ttk.Frame(dialog,padding=16);body.pack(fill="both",expand=True)
-        ttk.Label(body,text="Create a MySQL account for Beekeeper Studio",font=("Sans",12,"bold")).grid(row=0,column=0,columnspan=2,sticky="w",pady=(0,6))
-        ttk.Label(body,text="Uses system root socket authentication through pkexec. DevPilot will not display, change, or reset the MySQL root password.",wraplength=480,foreground="#555").grid(row=1,column=0,columnspan=2,sticky="w",pady=(0,12))
-        ttk.Label(body,text="MySQL username").grid(row=2,column=0,sticky="w",pady=4)
-        username=tk.StringVar(value="omar")
+        ttk.Label(body,text=f"Create a local {label} application account",font=("Sans",12,"bold")).grid(
+            row=0,column=0,columnspan=2,sticky="w",pady=(0,6)
+        )
+        descriptions={
+            "mysql":"Uses local root socket authentication. Grants access only to the selected database.",
+            "mariadb":"Uses local root socket authentication. Grants access only to the selected database.",
+            "postgresql":"Uses the local postgres system account. Grants access only to the selected database and public schema.",
+            "redis":"Uses local Redis ACL administration. Grants read/write application commands only for the selected key pattern.",
+        }
+        ttk.Label(body,text=descriptions[server_id],wraplength=490,foreground="#555").grid(
+            row=1,column=0,columnspan=2,sticky="w",pady=(0,12)
+        )
+        ttk.Label(body,text="Username").grid(row=2,column=0,sticky="w",pady=4)
+        username=tk.StringVar(value="devpilot_app")
         ttk.Entry(body,textvariable=username,width=34).grid(row=2,column=1,sticky="ew",pady=4)
         ttk.Label(body,text="Password (12–128 characters)").grid(row=3,column=0,sticky="w",pady=4)
         password=tk.StringVar()
@@ -444,65 +596,101 @@ class App(tk.Tk):
         ttk.Label(body,text="Confirm password").grid(row=4,column=0,sticky="w",pady=4)
         confirm=tk.StringVar()
         ttk.Entry(body,textvariable=confirm,show="•",width=34).grid(row=4,column=1,sticky="ew",pady=4)
-        ttk.Label(body,text="Privilege level").grid(row=5,column=0,sticky="w",pady=4)
-        privilege=tk.StringVar(value="database")
-        choice=ttk.Combobox(body,textvariable=privilege,state="readonly",values=("database","admin"),width=31)
-        choice.grid(row=5,column=1,sticky="ew",pady=4)
-        ttk.Label(body,text="Database name (database mode)").grid(row=6,column=0,sticky="w",pady=4)
-        database=tk.StringVar(value="dev_database")
-        db_entry=ttk.Entry(body,textvariable=database,width=34)
-        db_entry.grid(row=6,column=1,sticky="ew",pady=4)
-        note=tk.StringVar(value="Least privilege: access is limited to one database.")
-        ttk.Label(body,textvariable=note,wraplength=480,foreground="#555").grid(row=7,column=0,columnspan=2,sticky="w",pady=(8,4))
-        def update_privilege(*_):
-            scoped=privilege.get()=="database"
-            db_entry.configure(state="normal" if scoped else "disabled")
-            note.set("Least privilege: access is limited to one database." if scoped else "Powerful local admin: can administer all databases and create other MySQL users. Use only on this development machine.")
-        choice.bind("<<ComboboxSelected>>",update_privilege)
+        scope=tk.StringVar(value="app_db" if server_id!="redis" else "app:*")
+        if server_id=="redis":
+            ttk.Label(body,text="Allowed key pattern").grid(row=5,column=0,sticky="w",pady=4)
+            ttk.Entry(body,textvariable=scope,width=34).grid(row=5,column=1,sticky="ew",pady=4)
+            scope_note="Redis ACLs are command/key based; they do not isolate logical Redis databases."
+        else:
+            ttk.Label(body,text="Existing database name").grid(row=5,column=0,sticky="w",pady=4)
+            ttk.Entry(body,textvariable=scope,width=34).grid(row=5,column=1,sticky="ew",pady=4)
+            scope_note="The database must already exist. DevPilot will not create, drop, or migrate databases."
+        ttk.Label(body,text=scope_note,wraplength=490,foreground="#555").grid(
+            row=6,column=0,columnspan=2,sticky="w",pady=(8,4)
+        )
         body.columnconfigure(1,weight=1)
-        buttons=ttk.Frame(body);buttons.grid(row=8,column=0,columnspan=2,sticky="e",pady=(14,0))
+        buttons=ttk.Frame(body);buttons.grid(row=7,column=0,columnspan=2,sticky="e",pady=(14,0))
         ttk.Button(buttons,text="Cancel",command=dialog.destroy).pack(side="right",padx=(6,0))
+
         def submit():
-            user=username.get().strip();secret=password.get()
+            user=username.get().strip()
+            secret=password.get()
             if secret!=confirm.get():
                 messagebox.showerror("Password mismatch","The passwords do not match.",parent=dialog);return
             try:
-                sql=build_mysql_user_sql(user,secret,privilege.get(),database.get().strip())
+                if server_id in ("mysql","mariadb"):
+                    payload=build_mysql_user_sql(user,secret,"database",scope.get().strip())
+                    access_scope=f"database '{scope.get().strip()}' only"
+                elif server_id=="postgresql":
+                    payload=build_postgresql_user_sql(user,secret,scope.get().strip())
+                    access_scope=f"database '{scope.get().strip()}' and its public schema"
+                else:
+                    payload=build_redis_acl_command(user,secret,scope.get().strip())
+                    access_scope=f"Redis keys matching '{scope.get().strip()}' and application read/write commands"
             except ValueError as exc:
                 messagebox.showerror("Invalid account details",str(exc),parent=dialog);return
-            scope=("all local databases and user management" if privilege.get()=="admin" else f"database '{database.get().strip()}' only")
-            if not messagebox.askyesno("Confirm MySQL account",f"Create '{user}'@'127.0.0.1' with access to {scope}?\n\nExisting accounts are never overwritten. DevPilot will not save the password.",parent=dialog):
-                return
+            if not messagebox.askyesno(
+                f"Confirm {label} account",
+                f"Create '{user}' with access to {access_scope}?\n\nExisting accounts are never overwritten. DevPilot will not save the password.",
+                parent=dialog
+            ):return
             dialog.destroy()
-            self.db_access_btn.configure(state="disabled")
-            self.db_status_label.config(text="Waiting for administrator authorization…")
+            for button in self.db_access_buttons.values():button.configure(state="disabled")
+            self.db_status_label.config(text=f"Waiting for administrator authorization ({label})…")
             self.db_progress.start(12)
             def worker():
                 try:
-                    command=["pkexec",shutil.which("mysql"),"--protocol=socket","-u","root","--batch","--skip-column-names"]
-                    result=subprocess.run(command,input=sql,capture_output=True,text=True,timeout=60,check=False)
-                    code=result.returncode
-                    detail=(result.stderr or result.stdout or "").strip()
+                    if server_id in ("mysql","mariadb"):
+                        command=["pkexec",executable,"--protocol=socket","-u","root","--batch","--skip-column-names"]
+                    elif server_id=="postgresql":
+                        command=["pkexec","--user","postgres",executable,"--no-psqlrc","--set","ON_ERROR_STOP=1","--dbname",scope.get().strip()]
+                    elif server_id=="redis":
+                        check=subprocess.run(
+                            ["pkexec",executable,"--raw","ACL","LIST"],
+                            capture_output=True,text=True,timeout=30,check=False
+                        )
+                        if check.returncode:
+                            code=check.returncode
+                            detail=(check.stderr or check.stdout or "Redis ACL inspection failed.").strip()
+                        elif redis_acl_user_exists(check.stdout,user):
+                            code=1
+                            detail=f"Redis user '{user}' already exists. Existing ACL users are never modified."
+                        else:
+                            command=["pkexec",executable,"--pipe"]
+                            result=subprocess.run(command,input=payload,capture_output=True,text=True,timeout=60,check=False)
+                            transcript=(result.stdout or "")+"\\n"+(result.stderr or "")
+                            summary=re.search(r"errors:\\s*(\\d+)",transcript)
+                            code=0 if result.returncode==0 and summary and int(summary.group(1))==0 else 1
+                            detail=transcript.strip()
+                    else:
+                        result=subprocess.run(command,input=payload,capture_output=True,text=True,timeout=60,check=False)
+                        code=result.returncode
+                        detail=(result.stderr or result.stdout or "").strip()
                 except (OSError,subprocess.TimeoutExpired) as exc:
                     code=1;detail=str(exc)
-                self.after(0,self._mysql_access_done,user,code,detail)
+                self.after(0,self._database_access_done,server_id,label,user,code,detail)
             threading.Thread(target=worker,daemon=True).start()
         ttk.Button(buttons,text="Create account",command=submit).pack(side="right")
         dialog.bind("<Escape>",lambda _event:dialog.destroy())
         dialog.wait_window()
 
-    def _mysql_access_done(self,username,code,detail):
+    def _database_access_done(self,server_id,label,username,code,detail):
         self.db_progress.stop()
-        self.db_access_btn.configure(state="normal")
+        self._db_selection_changed()
         if code==0:
-            self.db_status_label.config(text=f"MySQL account '{username}' created successfully.")
-            messagebox.showinfo("MySQL access configured",f"Account '{username}'@'127.0.0.1' is ready.\n\nBeekeeper Studio connection:\nHost: 127.0.0.1\nPort: 3306\nUsername: {username}\nPassword: the password you entered\n\nDevPilot did not save the password.")
+            self.db_status_label.config(text=f"{label} account '{username}' created successfully.")
+            messagebox.showinfo(
+                f"{label} access configured",
+                f"Account '{username}' was created successfully.\n\n"
+                "Use the server's local host and port in your database client.\n"
+                "DevPilot did not save the password."
+            )
         else:
-            self.db_status_label.config(text="MySQL account creation failed or was cancelled.")
-            safe_detail=detail[-1800:] if detail else "Administrator authorization was cancelled or MySQL returned an error."
-            if "already exists" in safe_detail.lower():
-                safe_detail += "\n\nThe existing account was left unchanged. Choose another username."
-            messagebox.showerror("Could not configure MySQL access",safe_detail)
+            self.db_status_label.config(text=f"{label} account creation failed or was cancelled.")
+            safe_detail=detail[-1800:] if detail else "Administrator authorization was cancelled or the server returned an error."
+            if "already exists" in safe_detail.lower() or "duplicate" in safe_detail.lower():
+                safe_detail+="\n\nThe existing account was left unchanged."
+            messagebox.showerror(f"Could not configure {label} access",safe_detail)
 
     def _ws_ui(self):
         r=ttk.Frame(self.ws);r.pack(fill="x")
@@ -532,7 +720,7 @@ class App(tk.Tk):
         ttk.Button(row,text="Add Git account",command=self.add_profile).pack(side="left")
         ttk.Button(row,text="Edit selected",command=self.edit_profile).pack(side="left",padx=6)
         ttk.Button(row,text="Remove selected",command=self.remove_profile).pack(side="left")
-        ttk.Button(row,text="Generate SSH key",command=self.generate_key).pack(side="left",padx=6)
+        ttk.Button(row,text="Set up SSH…",command=self.setup_ssh).pack(side="left",padx=6)
         ttk.Button(row,text="Apply Git / SSH configuration",command=self.apply_git).pack(side="left")
         ttk.Button(row,text="Apply to project folder…",command=self.apply_git_to_folder).pack(side="left",padx=(6,0))
         ttk.Button(row,text="Set up HTTPS authentication",command=self.setup_https_authentication).pack(side="left",padx=(6,0))
@@ -653,164 +841,256 @@ class App(tk.Tk):
 
     def _toolkit_ui(self):
         ttk.Label(self.toolkit,text="DevPilot — Developer Productivity Toolkit",font=("Sans",16,"bold")).pack(anchor="w")
-        ttk.Label(self.toolkit,text="Manage output optimization, semantic code intelligence and coding-agent usage analytics.",foreground="#555").pack(anchor="w",pady=(2,10))
+        ttk.Label(self.toolkit,text="RTK output optimization • Serena semantic engine • ccusage usage analytics",foreground="#555").pack(anchor="w",pady=(2,10))
         self.tool_tabs=ttk.Notebook(self.toolkit);self.tool_tabs.pack(fill="both",expand=True)
-        self.tool_overview=ttk.Frame(self.tool_tabs,padding=10)
-        self.tool_integrations=ttk.Frame(self.tool_tabs,padding=10)
-        self.tool_metrics=ttk.Frame(self.tool_tabs,padding=10)
-        self.tool_tabs.add(self.tool_overview,text="Overview")
-        self.tool_tabs.add(self.tool_integrations,text="Plugins / Integrations")
-        self.tool_tabs.add(self.tool_metrics,text="Metrics")
-        top=ttk.Frame(self.tool_overview);top.pack(fill="x")
-        ttk.Button(top,text="Refresh detection",command=self.refresh_toolkit).pack(side="right")
-        self.tool_tree=ttk.Treeview(self.tool_overview,columns=("status","version","integration"),show="tree headings",height=7)
-        for col,title,width in [("#0","Tool",210),("status","Installation",150),("version","Version",190),("integration","Integration / data status",300)]:
+        self.tool_overview=ttk.Frame(self.tool_tabs,padding=10);self.tool_integrations=ttk.Frame(self.tool_tabs,padding=10);self.tool_metrics=ttk.Frame(self.tool_tabs,padding=10)
+        self.tool_tabs.add(self.tool_overview,text="Overview");self.tool_tabs.add(self.tool_integrations,text="Plugins / Integrations");self.tool_tabs.add(self.tool_metrics,text="Metrics")
+        top=ttk.Frame(self.tool_overview);top.pack(fill="x");ttk.Button(top,text="Refresh status",command=self.refresh_toolkit).pack(side="right")
+        self.tool_tree=ttk.Treeview(self.tool_overview,columns=("install","setup","version"),show="tree headings",height=6)
+        for col,title,width in [("#0","Tool",140),("install","Installation",130),("setup","Integration / Health",340),("version","Version",150)]:
             self.tool_tree.heading(col,text=title);self.tool_tree.column(col,width=width,anchor="w")
-        self.tool_tree.pack(fill="both",expand=True,pady=8)
-        self.tool_details=ttk.LabelFrame(self.tool_overview,text="Selected tool",padding=8);self.tool_details.pack(fill="x")
-        self.tool_detail_text=tk.StringVar(value="Select a tool to see its status and supported actions.")
-        ttk.Label(self.tool_details,textvariable=self.tool_detail_text,wraplength=900,justify="left").pack(anchor="w")
-        actions=ttk.Frame(self.tool_overview);actions.pack(fill="x",pady=8)
-        ttk.Button(actions,text="Run diagnostics",command=self.tool_diagnostics).pack(side="left")
-        ttk.Button(actions,text="Open config location",command=self.open_tool_config).pack(side="left",padx=6)
-        ttk.Button(actions,text="Initialize Serena in selected workspace",command=self.initialize_serena).pack(side="left",padx=6)
-        self.tool_tree.bind("<<TreeviewSelect>>",self._tool_selection_changed)
-        ttk.Label(self.tool_integrations,text="Detected client configuration files. Installed tools are not assumed to be connected.",foreground="#555").pack(anchor="w",pady=(0,8))
-        self.integration_tree=ttk.Treeview(self.tool_integrations,columns=("client","path","state"),show="headings",height=12)
-        for col,title,width in [("client","Client","170"),("path","Configuration location","550"),("state","Detection","180")]:
-            self.integration_tree.heading(col,text=title);self.integration_tree.column(col,width=int(width),anchor="w")
-        self.integration_tree.pack(fill="both",expand=True)
-        integ_actions=ttk.Frame(self.tool_integrations);integ_actions.pack(fill="x",pady=8)
-        ttk.Button(integ_actions,text="Refresh integrations",command=self.refresh_toolkit).pack(side="left")
-        ttk.Label(self.tool_metrics,text="Metrics are shown only when a local tool can provide them. Reports are run on demand; no background telemetry is invented.",foreground="#555",wraplength=900).pack(anchor="w",pady=(0,8))
-        metric_actions=ttk.Frame(self.tool_metrics);metric_actions.pack(fill="x")
-        ttk.Button(metric_actions,text="RTK savings report",command=lambda:self.run_tool_report("rtk")).pack(side="left")
-        ttk.Button(metric_actions,text="ccusage daily",command=lambda:self.run_tool_report("ccusage")).pack(side="left",padx=6)
-        ttk.Button(metric_actions,text="ccusage weekly",command=lambda:self.run_tool_report("ccusage-weekly")).pack(side="left",padx=6)
-        self.metrics_output=tk.Text(self.tool_metrics,height=20,wrap="word");self.metrics_output.pack(fill="both",expand=True,pady=8)
-        self.tool_status=tk.StringVar(value="Detection not yet refreshed.")
-        ttk.Label(self.tool_overview,textvariable=self.tool_status,foreground="#555").pack(anchor="w")
+        self.tool_tree.pack(fill="both",expand=True,pady=8);self.tool_tree.bind("<<TreeviewSelect>>",self._tool_selection_changed)
+        self.tool_detail=tk.StringVar(value="Select RTK, Serena or ccusage to inspect its installation, configuration and actions.")
+        ttk.Label(self.tool_overview,textvariable=self.tool_detail,wraplength=960,justify="left").pack(anchor="w",pady=5)
+        actions=ttk.Frame(self.tool_overview);actions.pack(fill="x",pady=6)
+        ttk.Button(actions,text="Install / Update",command=self.install_selected_tool).pack(side="left")
+        ttk.Button(actions,text="Configure integration",command=self.configure_selected_tool).pack(side="left",padx=6)
+        ttk.Button(actions,text="Diagnostics",command=self.tool_diagnostics).pack(side="left",padx=6)
+        ttk.Button(actions,text="Open data / config",command=self.open_tool_config).pack(side="left",padx=6)
+        ttk.Label(self.tool_integrations,text="Configure RTK and Serena for supported clients. Existing JSON settings are backed up and merged; unsupported JSONC files are left untouched.",foreground="#555",wraplength=950).pack(anchor="w",pady=(0,8))
+        clientrow=ttk.Frame(self.tool_integrations);clientrow.pack(fill="x",pady=4)
+        ttk.Label(clientrow,text="Agent client:").pack(side="left")
+        self.tool_client=tk.StringVar(value="OpenCode")
+        ttk.Combobox(clientrow,textvariable=self.tool_client,state="readonly",values=("OpenCode","Claude Code","Codex"),width=18).pack(side="left",padx=8)
+        ttk.Button(clientrow,text="Configure RTK for client",command=self.configure_rtk_client).pack(side="left",padx=4)
+        ttk.Button(clientrow,text="Configure Serena for OpenCode",command=self.configure_serena_opencode).pack(side="left",padx=4)
+        ttk.Button(clientrow,text="Enable / Disable Serena",command=self.toggle_serena_opencode).pack(side="left",padx=4)
+        self.integration_tree=ttk.Treeview(self.tool_integrations,columns=("path","state","detail"),show="tree headings",height=11)
+        for col,title,width in [("#0","Client / Integration",150),("path","Configuration path",400),("state","State",140),("detail","Detection detail",260)]:
+            self.integration_tree.heading(col,text=title);self.integration_tree.column(col,width=width,anchor="w")
+        self.integration_tree.pack(fill="both",expand=True,pady=8)
+        ia=ttk.Frame(self.tool_integrations);ia.pack(fill="x")
+        ttk.Button(ia,text="Open selected config",command=self.open_selected_integration_config).pack(side="left")
+        ttk.Button(ia,text="Initialize Serena in selected workspace",command=self.initialize_serena).pack(side="left",padx=6)
+        ttk.Label(self.tool_metrics,text="Usage is collected directly from local CLIs. Missing cost fields are reported as unavailable; they are never treated as zero.",foreground="#555",wraplength=960).pack(anchor="w",pady=(0,8))
+        mb=ttk.Frame(self.tool_metrics);mb.pack(fill="x")
+        ttk.Button(mb,text="RTK savings report",command=lambda:self.run_tool_report("rtk")).pack(side="left")
+        ttk.Button(mb,text="ccusage daily",command=lambda:self.run_tool_report("daily")).pack(side="left",padx=5)
+        ttk.Button(mb,text="ccusage weekly",command=lambda:self.run_tool_report("weekly")).pack(side="left",padx=5)
+        ttk.Button(mb,text="ccusage session",command=lambda:self.run_tool_report("session")).pack(side="left",padx=5)
+        self.metric_tree=ttk.Treeview(self.tool_metrics,columns=("value","source"),show="tree headings",height=7)
+        for col,title,width in [("#0","Metric",220),("value","Value",220),("source","Source / Coverage",380)]:
+            self.metric_tree.heading(col,text=title);self.metric_tree.column(col,width=width,anchor="w")
+        self.metric_tree.pack(fill="x",pady=8)
+        self.metrics_output=tk.Text(self.tool_metrics,height=10,wrap="word");self.metrics_output.pack(fill="both",expand=True,pady=5)
+        self.tool_status=tk.StringVar(value="Not refreshed yet.");ttk.Label(self.tool_overview,textvariable=self.tool_status,foreground="#555").pack(anchor="w")
+
+    def _client_integration_rows(self):
+        oc=HOME/".config"/"opencode"/"opencode.json";cs=HOME/".claude"/"settings.json";cm=HOME/".claude.json";cx=HOME/".codex"/"config.toml"
+        def has(path,needle):
+            try:return path.is_file() and needle.lower() in path.read_text(encoding="utf-8").lower()
+            except OSError:return False
+        parsed={}
+        if oc.is_file():
+            try:
+                candidate=json.loads(oc.read_text(encoding="utf-8"))
+                if isinstance(candidate,dict):parsed=candidate
+            except (OSError,json.JSONDecodeError):pass
+        mcp=parsed.get("mcp") if isinstance(parsed.get("mcp"),dict) else {}
+        se=mcp.get("serena");plugin=HOME/".config"/"opencode"/"plugins"/"rtk.ts"
+        return [
+            ("OpenCode — RTK",plugin,"Configured" if plugin.is_file() else "Not configured","RTK plugin file" if plugin.is_file() else "Run rtk init --global --opencode"),
+            ("OpenCode — Serena",oc,"Configured" if isinstance(se,dict) and se.get("enabled",True) else "Disabled / Missing","mcp.serena entry" if isinstance(se,dict) else "No Serena MCP entry"),
+            ("Claude Code — RTK",cs,"Configured" if has(cs,"rtk hook claude") else "Not configured","RTK hook reference" if has(cs,"rtk hook claude") else "No RTK hook reference"),
+            ("Claude Code — Serena",cm,"Configured" if has(cm,'"serena"') else "Not configured","Serena reference; runtime not verified" if has(cm,'"serena"') else "No Serena MCP reference"),
+            ("Codex — RTK",HOME/".codex"/"hooks.json","Configured" if has(HOME/".codex"/"hooks.json","rtk") else "Not configured","RTK hook reference" if has(HOME/".codex"/"hooks.json","rtk") else "No RTK hook reference"),
+            ("Codex — Serena",cx,"Configured" if has(cx,"mcp_servers.serena") else "Not configured","Serena MCP section" if has(cx,"mcp_servers.serena") else "No Serena MCP section"),
+        ]
 
     def refresh_toolkit(self):
         if not hasattr(self,"tool_tree"):return
-        tools=[
-            ("rtk","RTK","rtk",["--version"]),
-            ("serena","Serena","serena",["--version"]),
-            ("ccusage","ccusage","ccusage",["--version"]),
-        ]
-        self.tool_records={}
-        self.tool_tree.delete(*self.tool_tree.get_children())
-        for ident,label,command,args in tools:
-            executable=shutil.which(command)
-            status="Not installed";version="—";integration="Not configured / not verified"
-            if executable:
-                status="Installed"
+        definitions=[("rtk","RTK","rtk",HOME/".config"/"rtk"),("serena","Serena","serena",HOME/".serena"),("ccusage","ccusage","ccusage",HOME/".config"/"ccusage")]
+        self.tool_records={};self.tool_tree.delete(*self.tool_tree.get_children());linked={"rtk":[],"serena":[]};rows=self._client_integration_rows()
+        for name,path,state,detail in rows:
+            if "RTK" in name and state=="Configured":linked["rtk"].append(name.split(" — ")[0])
+            if "Serena" in name and state=="Configured":linked["serena"].append(name.split(" — ")[0])
+        for key,label,command,config in definitions:
+            exe=shutil.which(command);install="Installed" if exe else "Not installed";version="—"
+            if exe:
                 try:
-                    result=subprocess.run([executable]+args,capture_output=True,text=True,timeout=8,check=False)
-                    output=(result.stdout or result.stderr).strip().splitlines()
-                    if result.returncode==0 and output:version=output[0][:120]
-                    else:version="Version unavailable"
-                except (OSError,subprocess.TimeoutExpired):version="Version check failed"
-            if ident=="rtk":
-                config=HOME/".config/rtk"
-                integration="Config directory found" if config.exists() else "Executable detected; config not verified"
-            elif ident=="serena":
-                config=HOME/".serena"
-                integration="User Serena data found" if config.exists() else "Project MCP integration not verified"
-            else:
-                config=HOME/".config/ccusage"
-                integration="Usage CLI detected; source availability not verified" if executable else "Use npx ccusage on demand"
-            self.tool_records[ident]={"name":label,"executable":executable,"status":status,"version":version,"config":config,"integration":integration}
-            self.tool_tree.insert("","end",iid=ident,text=label,values=(status,version,integration))
-        if hasattr(self,"integration_tree"):
-            self.integration_tree.delete(*self.integration_tree.get_children())
-            candidates=[
-                ("OpenCode",HOME/".config/opencode/opencode.json"),
-                ("Claude Code",HOME/".claude/settings.json"),
-                ("Codex",HOME/".codex/config.toml"),
-            ]
-            for client,path in candidates:
-                state="Config file found" if path.is_file() else "Not detected"
-                self.integration_tree.insert("","end",values=(client,str(path),state))
-        self.tool_status.set("Detection refreshed. Executable presence is separate from verified plugin/MCP connectivity.")
+                    r=subprocess.run([exe,"--version"],capture_output=True,text=True,timeout=8,check=False);version=((r.stdout or r.stderr).strip().splitlines() or ["Unavailable"])[0][:110]
+                except (OSError,subprocess.TimeoutExpired):version="Check failed"
+            setup=("Configured in "+", ".join(sorted(set(linked[key]))) if linked.get(key) else "No client integration detected")
+            if key=="ccusage":setup="CLI ready; reports queried on demand" if exe else "Use npx ccusage or install globally"
+            self.tool_records[key]={"name":label,"exe":exe,"install":install,"version":version,"setup":setup,"config":config}
+            self.tool_tree.insert("","end",iid=key,text=label,values=(install,setup,version))
+        self.integration_tree.delete(*self.integration_tree.get_children())
+        for name,path,state,detail in rows:self.integration_tree.insert("","end",text=name,values=(str(path),state,detail))
+        self.tool_status.set("Detection refreshed. Config presence is distinct from live MCP connectivity.")
         self._tool_selection_changed()
 
     def _tool_selection_changed(self,event=None):
-        if not hasattr(self,"tool_detail_text"):return
-        selected=self.tool_tree.selection()
-        record=self.tool_records.get(selected[0]) if selected else None
-        if not record:
-            self.tool_detail_text.set("Select a tool to see its status and supported actions.");return
-        self.tool_detail_text.set(
-            f"{record['name']}\\nInstallation: {record['status']}\\nVersion: {record['version']}\\n"
-            f"Integration: {record['integration']}\\nConfig/data location: {record['config']}\\n"
-            "Connection health is not inferred from installation."
-        )
+        sel=self.tool_tree.selection()
+        if not sel:return
+        r=self.tool_records.get(sel[0])
+        if r:self.tool_detail.set(f"{r['name']} — {r['install']} | {r['version']}\\nClient setup: {r['setup']}\\nData/config path: {r['config']}\\nLive MCP connectivity is not inferred from a config file.")
 
-    def _selected_tool_record(self):
-        selected=self.tool_tree.selection()
-        if not selected:
-            messagebox.showinfo("Select a tool","Select RTK, Serena or ccusage first.");return None
-        return self.tool_records.get(selected[0])
+    def _selected_tool(self):
+        sel=self.tool_tree.selection()
+        if not sel:messagebox.showinfo("Select a tool","Select RTK, Serena or ccusage first.");return None
+        return self.tool_records.get(sel[0])
+
+    def _run_tool_async(self,command,timeout,callback):
+        def worker():
+            try:
+                result=subprocess.run(command,capture_output=True,text=True,timeout=timeout,check=False);code=result.returncode;out=(result.stdout or "")+"\\n"+(result.stderr or "")
+            except (OSError,subprocess.TimeoutExpired) as exc:code=1;out=str(exc)
+            try:self.after(0,lambda:callback(code,out))
+            except tk.TclError:pass
+        threading.Thread(target=worker,daemon=True).start()
+
+    def install_selected_tool(self):
+        r=self._selected_tool()
+        if not r:return
+        commands={"RTK":(["cargo","install","--git","https://github.com/rtk-ai/rtk","--branch","master","rtk"],"cargo"),
+                  "Serena":(["uv","tool","install","-p","3.13","serena-agent"],"uv"),
+                  "ccusage":(["npm","install","-g","ccusage"],"npm")}
+        cmd,manager=commands[r["name"]]
+        if r["install"]=="Installed":cmd={"RTK":cmd,"Serena":["uv","tool","upgrade","serena-agent"],"ccusage":["npm","update","-g","ccusage"]}[r["name"]]
+        if not shutil.which(manager):messagebox.showerror("Package manager missing",f"Required command not found: {manager}");return
+        if not messagebox.askyesno("Install / Update "+r["name"],"Run this command?\\n\\n"+shlex.join(cmd)):return
+        self._run_tool_async(cmd,300,lambda code,out:self._tool_install_done(r["name"],code,out))
+
+    def _tool_install_done(self,name,code,out):
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",out[-12000:]);self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+        if code==0:messagebox.showinfo("Tool operation completed",f"{name} operation completed. Check the refreshed status.")
+        else:messagebox.showerror("Tool operation failed",out[-2500:])
+
+    def configure_selected_tool(self):
+        r=self._selected_tool()
+        if not r:return
+        if r["name"]=="RTK":self.configure_rtk_client()
+        elif r["name"]=="Serena":self.configure_serena_opencode()
+        else:messagebox.showinfo("ccusage","ccusage reads supported local coding-agent usage logs; it is not an MCP plugin. Use Metrics for usage reports.")
+
+    def configure_rtk_client(self):
+        exe=shutil.which("rtk")
+        if not exe:messagebox.showerror("RTK not installed","Install RTK first.");return
+        client=self.tool_client.get()
+        commands={"Claude Code":[exe,"init","--global","--auto-patch"],"OpenCode":[exe,"init","--global","--opencode"],"Codex":[exe,"init","--global","--codex"]}
+        cmd=commands[client];targets=[HOME/".claude"/"settings.json",HOME/".claude"/"CLAUDE.md",HOME/".config"/"opencode"/"plugins"/"rtk.ts",HOME/".codex"/"hooks.json",HOME/".codex"/"AGENTS.md"]
+        if not messagebox.askyesno("Configure RTK",f"Install RTK integration for {client}?\\n\\n{shlex.join(cmd)}\\n\\nRelated config files will be backed up."):return
+        try:backup=self.backup.create(extra_files=targets)
+        except OSError as exc:messagebox.showerror("Backup failed",str(exc));return
+        self._run_tool_async(cmd,120,lambda code,out:self._rtk_setup_done(client,code,out,backup))
+
+    def _rtk_setup_done(self,client,code,out,backup):
+        try:
+            exe=shutil.which("rtk");check=subprocess.run([exe,"init","--show"],capture_output=True,text=True,timeout=15,check=False) if exe else None
+            verification=(check.stdout or check.stderr).strip() if check else "RTK executable unavailable."
+        except (OSError,subprocess.TimeoutExpired) as exc:verification=str(exc)
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Client: {client}\\nExit code: {code}\\nBackup: {backup}\\n\\nRTK verification:\\n{verification}\\n\\nOutput:\\n{out[-7000:]}")
+        self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+        if code==0:messagebox.showinfo("RTK setup finished",f"RTK setup command completed for {client}. Restart that agent.")
+        else:messagebox.showerror("RTK setup failed",out[-2000:])
+
+    def configure_serena_opencode(self):
+        exe=shutil.which("serena")
+        if not exe:messagebox.showerror("Serena not installed","Install Serena first.");return
+        path=HOME/".config"/"opencode"/"opencode.json"
+        if not messagebox.askyesno("Configure Serena MCP","Add or update Serena as a local MCP server in OpenCode? Existing JSON settings will be backed up and preserved. Restart OpenCode after setup."):return
+        try:
+            old=path.read_text(encoding="utf-8") if path.exists() else ""
+            updated=update_opencode_serena_config(old,[exe,"start-mcp-server","--project-from-cwd"],True)
+            backup=self.backup.create(extra_files=[path]);atomic_write(path,updated,0o600)
+            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Updated: {path}\\nBackup: {backup}\\nRestart OpenCode to start the Serena MCP process.")
+            self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+            messagebox.showinfo("Serena config saved","OpenCode config updated. Live connectivity can be checked after OpenCode restarts.")
+        except (OSError,ValueError) as exc:messagebox.showerror("Could not configure Serena",str(exc))
+
+    def toggle_serena_opencode(self):
+        path=HOME/".config"/"opencode"/"opencode.json"
+        if not path.is_file():messagebox.showinfo("Serena not configured","Configure Serena for OpenCode first.");return
+        try:
+            data=json.loads(path.read_text(encoding="utf-8"));mcp=data.get("mcp") if isinstance(data,dict) else None;entry=mcp.get("serena") if isinstance(mcp,dict) else None
+            if not isinstance(entry,dict):messagebox.showinfo("Serena not configured","No mcp.serena entry exists.");return
+            enabled=not bool(entry.get("enabled",True))
+            if not messagebox.askyesno("Change Serena state",f"Set Serena enabled = {str(enabled).lower()}?"):return
+            backup=self.backup.create(extra_files=[path]);atomic_write(path,update_opencode_serena_config(json.dumps(data),enabled=enabled),0o600)
+            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Serena enabled: {enabled}\\nBackup: {backup}\\nRestart OpenCode for the change to take effect.")
+            self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+        except (OSError,ValueError) as exc:messagebox.showerror("Could not change Serena state",str(exc))
 
     def open_tool_config(self):
-        record=self._selected_tool_record()
-        if not record:return
-        path=record["config"]
-        path.mkdir(parents=True,exist_ok=True) if record["name"]=="RTK" and path==HOME/".config/rtk" else None
-        if not path.exists():
-            messagebox.showinfo("Location not found",f"No configuration/data location was detected at:\\n{path}");return
-        import subprocess
+        r=self._selected_tool()
+        if not r:return
+        path=r["config"]
+        if not path.exists():messagebox.showinfo("Not found",f"No config/data directory found at:\\n{path}");return
         try:subprocess.Popen(["xdg-open",str(path)])
         except OSError as exc:messagebox.showerror("Could not open location",str(exc))
 
+    def open_selected_integration_config(self):
+        sel=self.integration_tree.selection()
+        if not sel:messagebox.showinfo("Select integration","Select an integration row first.");return
+        path=Path(self.integration_tree.item(sel[0],"values")[0]).expanduser();target=path if path.exists() else path.parent
+        if not target.exists():messagebox.showinfo("Not found",f"Path does not exist:\\n{path}");return
+        try:subprocess.Popen(["xdg-open",str(target)])
+        except OSError as exc:messagebox.showerror("Could not open location",str(exc))
+
     def tool_diagnostics(self):
-        record=self._selected_tool_record()
-        if not record:return
-        lines=[f"{record['name']} diagnostics",f"Executable: {record['executable'] or 'not found'}",f"Version: {record['version']}",f"Config/data: {record['config']}",f"Integration: {record['integration']}"]
-        if record["executable"]:
-            lines.append(f"Resolved executable: {record['executable']}")
-        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0","\\n".join(lines))
-        self.tool_tabs.select(self.tool_metrics)
+        r=self._selected_tool()
+        if not r:return
+        lines=[f"{r['name']} diagnostics",f"Executable: {r['exe'] or 'not found'}",f"Install state: {r['install']}",f"Version: {r['version']}",f"Client setup: {r['setup']}",f"Config/data: {r['config']}"]
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0","\\n".join(lines));self.tool_tabs.select(self.tool_metrics)
 
     def initialize_serena(self):
-        selected=self.wst.selection()
-        if not selected:
-            messagebox.showinfo("Select workspace","Select a project in Project Workspaces first.");return
-        workspace=next((w for w in self.cfg.data["workspaces"] if w["id"]==selected[0]),None)
+        sel=self.wst.selection()
+        if not sel:messagebox.showinfo("Select workspace","Select a project in Project Workspaces first.");return
+        workspace=next((w for w in self.cfg.data["workspaces"] if w["id"]==sel[0]),None)
         if not workspace:return
-        if not messagebox.askyesno("Initialize Serena",f"Run Serena project onboarding in:\\n{workspace['path']}\\n\\nThis may create or update project-local Serena configuration. Continue?"):return
-        executable=shutil.which("serena")
-        if not executable:
-            messagebox.showerror("Serena not installed","Install Serena first, then refresh Developer Toolkit.");return
-        try:
-            result=subprocess.run([executable,"project","generate-yml"],cwd=workspace["path"],capture_output=True,text=True,timeout=60,check=False)
-            output=(result.stdout or "")+"\\n"+(result.stderr or "")
-            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",output or f"Serena exited with code {result.returncode}.")
-            self.tool_tabs.select(self.tool_metrics)
-            if result.returncode==0:messagebox.showinfo("Serena onboarding completed","Serena command completed. Review its output and project configuration.")
-            else:messagebox.showwarning("Serena onboarding failed",f"Exit code: {result.returncode}\\n{output[-1800:]}")
-        except (OSError,subprocess.TimeoutExpired) as exc:messagebox.showerror("Serena onboarding failed",str(exc))
+        if not messagebox.askyesno("Initialize Serena",f"Generate Serena project config in:\\n{workspace['path']}?"):return
+        exe=shutil.which("serena")
+        if not exe:messagebox.showerror("Serena not installed","Install Serena first.");return
+        self._run_tool_async([exe,"project","generate-yml"],120,lambda code,out:self._serena_setup_done(workspace,code,out))
+
+    def _serena_setup_done(self,workspace,code,out):
+        path=Path(workspace["path"])/".serena"/"project.yml"
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Project: {workspace['path']}\\nProject config found: {path.is_file()}\\nExit code: {code}\\n\\n{out[-9000:]}")
+        self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+        if code==0:messagebox.showinfo("Serena setup","Serena project command completed. Check .serena/project.yml.")
+        else:messagebox.showerror("Serena setup failed",out[-2000:])
 
     def run_tool_report(self,kind):
         if kind=="rtk":
-            command=shutil.which("rtk")
-            args=[command,"gain"] if command else None
-        elif kind=="ccusage":
-            command=shutil.which("ccusage")
-            args=[command,"daily"] if command else None
+            exe=shutil.which("rtk");cmd=[exe,"gain"] if exe else None
         else:
-            command=shutil.which("ccusage")
-            args=[command,"weekly"] if command else None
-        if not args:
-            messagebox.showinfo("Tool not installed",f"{kind} executable was not found on PATH. Install it first or add the CLI to PATH.");return
-        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Running {' '.join(args)}…\\n")
-        try:
-            result=subprocess.run(args,capture_output=True,text=True,timeout=60,check=False)
-            output=(result.stdout or "")+"\\n"+(result.stderr or "")
-            self.metrics_output.insert("end",output.strip() or f"No report output (exit code {result.returncode}).")
-            self.metrics_output.insert("end",f"\\n\\nExit code: {result.returncode}\\nSource: {command}\\nCollected: {datetime.now().isoformat(timespec='seconds')}")
-        except (OSError,subprocess.TimeoutExpired) as exc:self.metrics_output.insert("end",f"\\nReport failed: {exc}")
+            exe=shutil.which("ccusage");sub={"daily":"daily","weekly":"weekly","session":"session"}.get(kind,"daily")
+            if exe:cmd=[exe,sub,"--json"]
+            elif shutil.which("npx"):exe=shutil.which("npx");cmd=[exe,"--yes","ccusage",sub,"--json"]
+            else:cmd=None
+        if not cmd:messagebox.showinfo("CLI not found","Install the selected CLI or make it available on PATH.");return
+        for item in self.metric_tree.get_children():self.metric_tree.delete(item)
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Running {shlex.join(cmd)}…")
+        self._run_tool_async(cmd,120,lambda code,out:self._tool_report_done(kind,cmd,code,out))
+
+    def _tool_report_done(self,kind,cmd,code,out):
+        self.metrics_output.delete("1.0","end")
+        if kind=="rtk":
+            self.metric_tree.insert("","end",text="RTK gain report",values=("See report","Source: RTK CLI"))
+            self.metrics_output.insert("1.0",f"Source: rtk gain\\nExit code: {code}\\nCollected: {datetime.now().isoformat(timespec='seconds')}\\n\\n{out.strip()}")
+        elif code==0:
+            try:
+                summary=summarize_ccusage_json(out)
+                self.metric_tree.insert("","end",text="Rows in report",values=(str(summary["rows"]),"ccusage JSON"))
+                for key,value in summary["tokens"].items():self.metric_tree.insert("","end",text=key,values=(f"{value:,}","Reported by ccusage"))
+                if summary["cost"]:
+                    for key,value in summary["cost"].items():self.metric_tree.insert("","end",text=key,values=("$"+format(value,",.6f"),summary["pricing_note"]))
+                else:self.metric_tree.insert("","end",text="Cost",values=("Unavailable",summary["pricing_note"]))
+                if summary["unpriced_models"]:self.metric_tree.insert("","end",text="Unpriced models",values=(str(summary["unpriced_models"]),"ccusage metadata"))
+                self.metrics_output.insert("1.0",f"Period: {kind}\\nRows: {summary['rows']}\\nPricing: {summary['pricing_note']}\\nSource: {shlex.join(cmd)}\\nCollected: {datetime.now().isoformat(timespec='seconds')}\\n\\nRaw JSON:\\n{out[:16000]}")
+            except ValueError as exc:self.metrics_output.insert("1.0",f"{exc}\\n\\nRaw output:\\n{out[:16000]}")
+        else:self.metrics_output.insert("1.0",f"Command failed (exit {code}): {shlex.join(cmd)}\\n\\n{out[-9000:]}")
+        self.tool_tabs.select(self.tool_metrics)
 
     def _backup_ui(self):
         ttk.Label(self.back,text="Creates timestamped copies before applying managed Git/SSH changes. Private SSH keys are excluded.",wraplength=900).pack(anchor="w")
@@ -923,6 +1203,14 @@ class App(tk.Tk):
         self.db_install_btn.config(state="normal" if available else "disabled")
         for button in self.db_service_buttons:
             button.config(state="normal" if can_manage else "disabled")
+        selected_id=selected[0] if selected else None
+        for server_id,button in self.db_access_buttons.items():
+            enabled=bool(
+                selected_id==server_id and record and record.get("managed")
+                and record.get("package_state")!="Not installed"
+                and record.get("active")=="active" and not self.db_busy
+            )
+            button.config(state="normal" if enabled else "disabled")
 
     def _selected_database_server(self):
         selected=self.db_tree.selection()
@@ -1256,6 +1544,101 @@ class App(tk.Tk):
             messagebox.showerror("ssh-keygen failed",proc.stderr or proc.stdout);return
         os.chmod(key,0o600);os.chmod(Path(str(key)+".pub"),0o644)
         messagebox.showinfo("SSH key generated",f"Public key:\n{key}.pub\n\nAdd this public key to {p['host']} account. Private key stays on this device.")
+        self.refresh_profiles()
+    def setup_ssh(self):
+        """Guide an SSH profile through key registration, agent loading and testing."""
+        p=self.selected_profile()
+        if not p:return
+        if p.get("auth")!="ssh":
+            messagebox.showinfo("HTTPS profile","Select an SSH profile to use this setup wizard.")
+            return
+        host=(p.get("host") or "github.com").strip()
+        if not host or any(ch in host for ch in "/\\ \t\r\n"):
+            messagebox.showerror("Invalid Git host","The profile's Git host is invalid.")
+            return
+        key=Path(p.get("key_path","")).expanduser()
+        pub=Path(str(key)+".pub")
+        win=tk.Toplevel(self);win.title("SSH setup — "+p["name"]);win.transient(self);win.grab_set()
+        win.geometry("650x420");win.minsize(570,380)
+        ttk.Label(win,text="Set up SSH for "+p["name"],font=("Sans",14,"bold")).pack(anchor="w",padx=16,pady=(16,4))
+        ttk.Label(win,text=f"Host: {host}    •    SSH alias: {p.get('host_alias','')}",foreground="#555").pack(anchor="w",padx=16)
+        status=tk.StringVar(value="Step 1 — create or use your SSH key.")
+        ttk.Label(win,textvariable=status,wraplength=600).pack(anchor="w",padx=16,pady=10)
+        details=tk.Text(win,height=7,wrap="word");details.pack(fill="both",expand=True,padx=16,pady=4)
+        details.insert("1.0",f"Private key (keep secret): {key}\nPublic key (add to {host}): {pub}\n\nNever share the private key.")
+        details.configure(state="disabled")
+        def generate():
+            if key.exists():
+                status.set("Existing key preserved. Continue with Copy public key.");return
+            key.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            result=subprocess.run(["ssh-keygen","-t","ed25519","-C",p["email"],"-f",str(key)],input="\n\n",capture_output=True,text=True,check=False)
+            if result.returncode:
+                messagebox.showerror("Key generation failed",result.stderr or result.stdout);return
+            os.chmod(key,0o600);os.chmod(pub,0o644)
+            status.set("Key generated. Copy the public key and register it with your hosting account.");self.refresh_profiles()
+        def copy_public():
+            if not pub.is_file():messagebox.showinfo("Public key missing","Generate the SSH key first.");return
+            self.clipboard_clear();self.clipboard_append(pub.read_text(encoding="utf-8").strip());self.update()
+            status.set("Public key copied. Add it to your hosting account, then return here.")
+        def open_settings():
+            import webbrowser
+            try:
+                url=ssh_key_settings_url(host)
+            except ValueError as exc:
+                messagebox.showerror("Invalid Git host",str(exc));return
+            webbrowser.open(url);status.set(f"Add the copied public key on {url}, then return here.")
+        def add_agent():
+            if not key.is_file():messagebox.showinfo("Key missing","Generate or select an existing key first.");return
+            if not os.environ.get("SSH_AUTH_SOCK"):
+                try:
+                    agent=subprocess.run(["ssh-agent","-s"],capture_output=True,text=True,check=False,timeout=10)
+                    if agent.returncode:raise RuntimeError(agent.stderr.strip() or "ssh-agent could not start")
+                    sock=re.search(r"SSH_AUTH_SOCK=([^;]+);",agent.stdout)
+                    pid=re.search(r"SSH_AGENT_PID=([0-9]+);",agent.stdout)
+                    if not sock or not pid:raise RuntimeError("ssh-agent did not return its socket and PID")
+                    os.environ["SSH_AUTH_SOCK"]=sock.group(1);os.environ["SSH_AGENT_PID"]=pid.group(1)
+                except (OSError,subprocess.TimeoutExpired,RuntimeError) as exc:
+                    messagebox.showerror("SSH agent unavailable",f"Could not start ssh-agent: {exc}");return
+            result=subprocess.run(["ssh-add",str(key)],capture_output=True,text=True,check=False,timeout=20)
+            if result.returncode:messagebox.showerror("Could not add key to agent",(result.stderr or result.stdout or "ssh-add failed").strip());return
+            status.set("Private key loaded into ssh-agent.")
+        def apply_alias():
+            if not key.is_file():messagebox.showinfo("Key missing","Generate or select the SSH key first.");return
+            try:
+                backup=self.backup.create(extra_files=[HOME/".ssh"/"config"])
+                sshlines=[SSH_BEGIN]
+                for profile in self.cfg.data["git_profiles"]:
+                    if profile.get("auth")!="ssh":continue
+                    profile_key=Path(profile.get("key_path","")).expanduser()
+                    sshlines += [f"Host {profile['host_alias']}",f"    HostName {profile['host']}","    User git",f"    IdentityFile {profile_key}","    IdentitiesOnly yes",""]
+                sshlines.append(SSH_END)
+                SafeConfigEditor.replace_block(HOME/".ssh"/"config",SSH_BEGIN,SSH_END,"\n".join(sshlines));os.chmod(HOME/".ssh",0o700)
+                status.set(f"SSH alias applied. Backup: {backup}")
+            except Exception as exc:messagebox.showerror("Could not configure SSH",str(exc))
+        def test_connection():
+            if not key.is_file():messagebox.showinfo("Key missing","Generate or select the SSH key first.");return
+            alias=p.get("host_alias","")
+            if not alias:messagebox.showerror("Missing SSH alias","Edit this profile and set an SSH host alias first.");return
+            try:
+                result=subprocess.run(["ssh","-T","-o","BatchMode=yes","-o","ConnectTimeout=10",f"git@{alias}"],capture_output=True,text=True,check=False,timeout=15)
+            except (OSError,subprocess.TimeoutExpired) as exc:messagebox.showerror("SSH test failed",str(exc));return
+            output=((result.stdout or "")+"\n"+(result.stderr or "")).strip()
+            ok="successfully authenticated" in output.lower() or "welcome to gitlab" in output.lower()
+            if ok:
+                status.set("SUCCESS — SSH authentication verified.");messagebox.showinfo("SSH connection verified",output[-1800:])
+            else:
+                status.set("Connection not verified. Check key registration, agent, host key, and alias.")
+                messagebox.showwarning("SSH connection not verified",(output or "No SSH response. Check agent, host key, alias and public-key registration.")[-2200:])
+        row1=ttk.Frame(win);row1.pack(fill="x",padx=16,pady=8)
+        ttk.Button(row1,text="1. Generate key",command=generate).pack(side="left",padx=3)
+        ttk.Button(row1,text="Copy public key",command=copy_public).pack(side="left",padx=3)
+        ttk.Button(row1,text="Open host settings",command=open_settings).pack(side="left",padx=3)
+        row2=ttk.Frame(win);row2.pack(fill="x",padx=16,pady=(0,14))
+        ttk.Button(row2,text="Add key to agent",command=add_agent).pack(side="left",padx=3)
+        ttk.Button(row2,text="Apply SSH alias",command=apply_alias).pack(side="left",padx=3)
+        ttk.Button(row2,text="Test connection",command=test_connection).pack(side="left",padx=3)
+        ttk.Button(row2,text="Close",command=win.destroy).pack(side="right")
+        if key.is_file():status.set("Existing key detected. Copy/register the public key, load it into the agent, apply alias, then test.")
         self.refresh_profiles()
     def assign_profile(self):
         sel=self.wst.selection()
