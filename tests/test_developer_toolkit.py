@@ -214,7 +214,7 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
             (project / ".git").mkdir()
             (project / ".git" / "config").write_text("[remote]\\n")
             bundle = Path(output) / "workstation.devpilot.zip"
-            manifest = MODULE.create_workstation_bundle(home, bundle)
+            manifest = MODULE.create_workstation_bundle(home, bundle, include_workspaces=True)
             _, members = MODULE.inspect_workstation_bundle(bundle)
             self.assertIn("workspaces/personal/my-app/README.md", members)
             self.assertIn("workspaces/personal/my-app/.git/config", members)
@@ -222,6 +222,20 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
             self.assertNotIn("workspaces/personal/my-app/node_modules/large.js", members)
             self.assertEqual(manifest["workspaces"][0]["directory"], "personal")
 
+
+    def test_workstation_bundle_skips_projects_by_default(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as output:
+            home = Path(source)
+            projects = home / "Projects" / "personal" / "app"
+            projects.mkdir(parents=True)
+            (projects / "README.md").write_text("project")
+            bundle = Path(output) / "default.devpilot.zip"
+            manifest = MODULE.create_workstation_bundle(home, bundle)
+            _, members = MODULE.inspect_workstation_bundle(bundle)
+            self.assertFalse(manifest["include_workspaces"])
+            self.assertEqual(manifest["workspace_files"], 0)
+            self.assertNotIn("workspaces/personal/app/README.md", members)
 
 
 if __name__ == "__main__":
