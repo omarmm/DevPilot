@@ -130,5 +130,15 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
             self.assertEqual(detected_path, plugin)
 
 
+    def test_ccusage_parser_accepts_warning_before_json(self):
+        payload = 'WARN codex: skipped 2 inputs (unreadable)\\n' + json.dumps({
+            'daily': [{'inputTokens': 10, 'outputTokens': 5}],
+            'totals': {'inputTokens': 10, 'outputTokens': 5, 'totalTokens': 15}
+        })
+        result = MODULE.summarize_ccusage_json(payload)
+        self.assertEqual(result['rows'], 1)
+        self.assertEqual(result['tokens']['totalTokens'], 15)
+
+
 if __name__ == "__main__":
     unittest.main()
