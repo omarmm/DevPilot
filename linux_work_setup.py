@@ -110,12 +110,19 @@ class Backup:
 
 MIGRATION_FORMAT="devpilot-workstation"
 MIGRATION_VERSION=1
-MIGRATION_FILES=[".config/linux-work-setup/config.json",".gitconfig",".ssh/config",".bashrc",".zshrc",".config/opencode/opencode.json",".claude/settings.json",".codex/config.toml",".config/rtk/config.toml"]
+MIGRATION_FILES=[".config/linux-work-setup/config.json",".gitconfig",".ssh/config",".config/opencode/opencode.json",".claude/settings.json",".codex/config.toml",".config/rtk/config.toml"]
 
 def _rewrite_home_paths(value, old_home, new_home):
     if isinstance(value,str):return value.replace(old_home,new_home)
     if isinstance(value,list):return [_rewrite_home_paths(item,old_home,new_home) for item in value]
     if isinstance(value,dict):return {key:_rewrite_home_paths(item,old_home,new_home) for key,item in value.items()}
+    return value
+
+def _redact_migration_secrets(value):
+    sensitive=("token","secret","password","apikey","api_key","accesskey","access_key","authorization","credential")
+    if isinstance(value,dict):
+        return {key:_redact_migration_secrets(item) for key,item in value.items() if not any(word in str(key).lower().replace("-","").replace("_","") for word in sensitive)}
+    if isinstance(value,list):return [_redact_migration_secrets(item) for item in value]
     return value
 
 def create_workstation_bundle(home,destination):
@@ -131,12 +138,12 @@ def create_workstation_bundle(home,destination):
             try:
                 content=source.read_bytes()
                 if relative.endswith(".json"):
-                    content=json.dumps(json.loads(content.decode("utf-8")),ensure_ascii=False,indent=2).encode("utf-8")
+                    content=json.dumps(_redact_migration_secrets(json.loads(content.decode("utf-8"))),ensure_ascii=False,indent=2).encode("utf-8")
                 archive.writestr("home/"+relative,content)
                 items.append({"path":relative,"status":"included","size":len(content)})
             except (OSError,UnicodeError,json.JSONDecodeError) as exc:
                 items.append({"path":relative,"status":"skipped","reason":str(exc)})
-        manifest={"format":MIGRATION_FORMAT,"version":MIGRATION_VERSION,"created_at":datetime.now().astimezone().isoformat(),"source_home":str(home),"items":items,"excluded":["SSH private keys","GitHub/agent tokens and credential stores","database data","project source code","installed packages and binaries"],"note":"SSH config is included; referenced private keys must be transferred separately and securely."}
+        manifest={"format":MIGRATION_FORMAT,"version":MIGRATION_VERSION,"created_at":datetime.now().astimezone().isoformat(),"source_home":str(home),"items":items,"excluded":["SSH private keys","GitHub/agent tokens and credential stores","shell rc files (may contain exported secrets)","database data","project source code","installed packages and binaries"],"note":"SSH config is included; referenced private keys must be transferred separately and securely."}
         archive.writestr("manifest.json",json.dumps(manifest,indent=2).encode("utf-8"))
     try:os.chmod(destination,0o600)
     except OSError:pass
