@@ -8,7 +8,7 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION="0.5.2-preview"
+APP_VERSION="0.5.3-preview"
 HOME=Path.home()
 APP_DIR=HOME/".config/linux-work-setup"
 CONFIG_FILE=APP_DIR/"config.json"
@@ -1370,7 +1370,8 @@ class App(tk.Tk):
         migration=ttk.LabelFrame(self.back,text="Workstation Migration",padding=8);migration.pack(fill="x",pady=6)
         ttk.Label(migration,text="Export selected development configuration from this machine, then import it on another Linux workstation. This does not clone the OS or install packages.",wraplength=930).pack(anchor="w",pady=(0,6))
         self.include_workspace_projects=tk.BooleanVar(value=False)
-        ttk.Checkbutton(migration,text="Include project folders under Workspace Root (e.g. personal, techwealth, psu)",variable=self.include_workspace_projects).pack(anchor="w",pady=(0,6))
+        ttk.Label(migration,text="Workspace Root path and DevPilot workspace configuration are always included. This option controls only the actual project directories and their files.",wraplength=930).pack(anchor="w")
+        ttk.Checkbutton(migration,text="Also include project folders INSIDE Workspace Root (e.g. charity_STC, DevPilot)",variable=self.include_workspace_projects).pack(anchor="w",pady=(0,6))
         ttk.Button(migration,text="Export workstation backup…",command=self.export_workstation_backup).pack(side="left")
         ttk.Button(migration,text="Import to this machine…",command=self.import_workstation_backup).pack(side="left",padx=8)
         ttk.Label(migration,text="Private SSH keys and credential stores are deliberately excluded. SSH config is included; transfer private keys separately and securely.",wraplength=930,foreground="#8a5b00").pack(anchor="w",pady=(8,0))
