@@ -21,6 +21,11 @@
 
 - Request `ccusage@latest` explicitly when running reports through npx, avoiding stale cached package versions.
 
+## 0.4.2-preview
+
+- Fix claude-mem Install / Update to launch its interactive installer in a visible terminal.
+- Add MATE and XFCE terminal support for interactive installers.
+
 # Changelog
 
 All notable DevPilot preview releases are documented here.
