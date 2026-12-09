@@ -196,5 +196,33 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
 
 
 
+    def test_workstation_bundle_includes_workspace_roots_and_skips_generated_and_secret_files(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as output:
+            home = Path(source)
+            projects = home / "Projects"
+            project = projects / "personal" / "my-app"
+            project.mkdir(parents=True)
+            (home / ".config" / "linux-work-setup").mkdir(parents=True)
+            (home / ".config" / "linux-work-setup" / "config.json").write_text(
+                json.dumps({"settings": {"workspace_root": str(projects)}})
+            )
+            (project / "README.md").write_text("project")
+            (project / ".env").write_text("SECRET=value")
+            (project / "node_modules").mkdir()
+            (project / "node_modules" / "large.js").write_text("generated")
+            (project / ".git").mkdir()
+            (project / ".git" / "config").write_text("[remote]\\n")
+            bundle = Path(output) / "workstation.devpilot.zip"
+            manifest = MODULE.create_workstation_bundle(home, bundle)
+            _, members = MODULE.inspect_workstation_bundle(bundle)
+            self.assertIn("workspaces/personal/my-app/README.md", members)
+            self.assertIn("workspaces/personal/my-app/.git/config", members)
+            self.assertNotIn("workspaces/personal/my-app/.env", members)
+            self.assertNotIn("workspaces/personal/my-app/node_modules/large.js", members)
+            self.assertEqual(manifest["workspaces"][0]["directory"], "personal")
+
+
+
 if __name__ == "__main__":
     unittest.main()
