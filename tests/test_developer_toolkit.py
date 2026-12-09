@@ -157,7 +157,7 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
             self.assertEqual(imported["format"], "devpilot-workstation")
             self.assertIn("home/.ssh/config", members)
             self.assertNotIn("home/.ssh/id_ed25519", members)
-            self.assertTrue(any(x["path"] == ".ssh/id_ed25519" for x in manifest["excluded"] if isinstance(x, dict)) is False)
+            self.assertIn("SSH private keys", imported["excluded"])
 
     def test_workstation_bundle_restore_rewrites_home_paths_and_creates_safety_backup(self):
         import tempfile
