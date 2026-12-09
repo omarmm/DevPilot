@@ -198,7 +198,7 @@ def inspect_workstation_bundle(bundle_path):
         if manifest.get("format")!=MIGRATION_FORMAT or manifest.get("version")!=MIGRATION_VERSION:raise ValueError("Unsupported backup format/version.")
         for name in names:
             if name.startswith("/") or ".." in Path(name).parts:raise ValueError("Unsafe path detected in backup.")
-        return manifest,[name for name in names if name.startswith("home/") and not name.endswith("/")]
+        return manifest,[name for name in names if (name.startswith("home/") or name.startswith("workspaces/")) and not name.endswith("/")]
 
 def restore_workstation_bundle(bundle_path,home,backup_manager):
     manifest,available=inspect_workstation_bundle(bundle_path);home=Path(home).expanduser().resolve()
@@ -213,22 +213,33 @@ def restore_workstation_bundle(bundle_path,home,backup_manager):
                 workspace_root=configured if configured.is_absolute() else home/configured
             except (UnicodeError,json.JSONDecodeError,TypeError):pass
         for member in available:
-            relative=Path(member).relative_to("home");target=(home/relative).resolve()
-            if not target.is_relative_to(home):raise ValueError("Unsafe destination path.")
-            content=archive.read(member)
-            if relative.suffix.lower()==".json":
-                try:content=json.dumps(_rewrite_home_paths(json.loads(content.decode("utf-8")),old_home,str(home)),ensure_ascii=False,indent=2).encode("utf-8")
-                except (UnicodeError,json.JSONDecodeError):pass
-            target.parent.mkdir(parents=True,exist_ok=True);atomic_write(target,content.decode("utf-8"),0o600);restored.append(str(relative))
-        for member in archive.namelist():
-            if not member.startswith("workspaces/") or member.endswith("/"):continue
-            relative=Path(member).relative_to("workspaces");target=(workspace_root/relative).resolve()
-            if not target.is_relative_to(workspace_root):raise ValueError("Unsafe workspace destination path.")
-            target.parent.mkdir(parents=True,exist_ok=True)
-            with archive.open(member) as source, target.open("wb") as output:shutil.copyfileobj(source,output)
-            try:os.chmod(target,0o600 if target.name.startswith(".") else 0o644)
-            except OSError:pass
-            restored.append("workspace:"+str(relative))
+            if member.startswith("home/"):
+                relative=Path(member).relative_to("home")
+                target=(home/relative).resolve()
+                if not target.is_relative_to(home):raise ValueError("Unsafe destination path.")
+                content=archive.read(member)
+                if relative.suffix.lower()==".json":
+                    try:content=json.dumps(_rewrite_home_paths(json.loads(content.decode("utf-8")),old_home,str(home)),ensure_ascii=False,indent=2).encode("utf-8")
+                    except (UnicodeError,json.JSONDecodeError):pass
+                target.parent.mkdir(parents=True,exist_ok=True)
+                atomic_write(target,content.decode("utf-8"),0o600)
+                restored.append(str(relative))
+            elif member.startswith("workspaces/"):
+                relative=Path(member).relative_to("workspaces")
+                target=(workspace_root/relative).resolve()
+                if not target.is_relative_to(workspace_root):raise ValueError("Unsafe workspace destination path.")
+                if target.is_file():
+                    saved=safety_backup/"migration-workspaces"/relative
+                    saved.parent.mkdir(parents=True,exist_ok=True)
+                    shutil.copy2(target,saved)
+                target.parent.mkdir(parents=True,exist_ok=True)
+                info=archive.getinfo(member)
+                mode=(info.external_attr>>16)&0o777
+                with archive.open(member) as source,target.open("wb") as output:
+                    shutil.copyfileobj(source,output)
+                try:os.chmod(target,mode or 0o644)
+                except OSError:pass
+                restored.append("workspace:"+str(relative))
     return safety_backup,restored
 
 def installed_state(pkg):
