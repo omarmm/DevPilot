@@ -4,7 +4,7 @@
 
 DevPilot is a lightweight desktop utility for setting up and managing a Linux developer workstation. It brings development package management, project workspaces, multiple Git identities, SSH key profiles, safe configuration backups, and terminal AI coding agents into one guided interface.
 
-> **Current status:** Early development / preview (`0.3.5-preview`). Features and configuration behavior may change.
+> **Current status:** Early development / preview (`0.4.0-preview`). Features and configuration behavior may change.
 
 ## Features
 
@@ -76,6 +76,22 @@ Official agent documentation:
 - [Claude Code](https://code.claude.com/docs/en/getting-started)
 - [OpenAI Codex CLI](https://learn.chatgpt.com/docs/cli)
 - [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)
+
+### Developer Productivity Toolkit
+
+The **Developer Toolkit** tab manages four local developer productivity tools:
+
+| Tool | Purpose | Management |
+|---|---|---|
+| RTK | Compresses command output and reports token savings | Detect, install/update, configure supported agent clients, inspect savings |
+| Serena | Semantic code navigation and project context | Detect, install/update, configure OpenCode MCP, initialize project config |
+| ccusage | Local coding-agent usage analytics | Daily, weekly, and session reports; missing pricing is shown as unavailable |
+| claude-mem | Persistent cross-session coding-agent memory | Detect local data and client integration, launch the interactive installer, inspect local worker health, disable anonymous telemetry |
+
+- Installers are run as the current user and require explicit confirmation.
+- claude-mem setup opens its interactive installer in a terminal so you can review its choices; DevPilot does not select a memory provider or enable cloud sync for you.
+- Memory data is local by default. DevPilot does not display, upload, reset, or delete stored memory content.
+- The Worker Health action checks the local worker endpoint only; a detected config entry is not treated as proof of a healthy integration.
 
 ### Backup & Recovery
 - Creates timestamped backups before applying managed Git and SSH configuration.
