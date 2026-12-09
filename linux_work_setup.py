@@ -8,7 +8,7 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION="0.4.1-preview"
+APP_VERSION="0.4.2-preview"
 HOME=Path.home()
 APP_DIR=HOME/".config/linux-work-setup"
 CONFIG_FILE=APP_DIR/"config.json"
@@ -1019,6 +1019,9 @@ class App(tk.Tk):
     def install_selected_tool(self):
         r=self._selected_tool()
         if not r:return
+        if r["name"]=="claude-mem":
+            self.install_claude_mem_opencode()
+            return
         commands={"RTK":(["sh","-c","curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh"],"curl"),
                   "Serena":(["uv","tool","install","-p","3.13","serena-agent"],"uv"),
                   "ccusage":(["npm","install","-g","ccusage"],"npm"),
@@ -1171,6 +1174,8 @@ class App(tk.Tk):
         terminal_specs=[
             ("x-terminal-emulator",lambda term:[term,"-e","bash","-lc",shell_command]),
             ("gnome-terminal",lambda term:[term,"--","bash","-lc",shell_command]),
+            ("mate-terminal",lambda term:[term,"--","bash","-lc",shell_command]),
+            ("xfce4-terminal",lambda term:[term,"--command","bash -lc "+shlex.quote(shell_command)]),
             ("konsole",lambda term:[term,"-e","bash","-lc",shell_command]),
             ("kitty",lambda term:[term,"bash","-lc",shell_command]),
             ("alacritty",lambda term:[term,"-e","bash","-lc",shell_command]),
