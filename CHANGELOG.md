@@ -43,6 +43,10 @@
 
 - Make project-folder inclusion in Workstation Migration an explicit opt-in checkbox; default export contains configuration only.
 
+## 0.5.3-preview
+
+- Clarify that Workspace Root configuration is always backed up; only project folders and their files are optional.
+
 # Changelog
 
 All notable DevPilot preview releases are documented here.
