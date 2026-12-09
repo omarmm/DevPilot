@@ -39,6 +39,10 @@
 - Exclude private keys, credential stores, database data, project files, installed packages, and binaries.
 - Rewrite source-home paths in JSON configuration when restoring to a different Linux user/home.
 
+## 0.5.2-preview
+
+- Make project-folder inclusion in Workstation Migration an explicit opt-in checkbox; default export contains configuration only.
+
 # Changelog
 
 All notable DevPilot preview releases are documented here.
