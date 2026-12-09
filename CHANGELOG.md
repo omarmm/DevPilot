@@ -10,6 +10,13 @@
 - Use privileged socket authentication without changing root credentials or saving passwords.
 - Default to one-database privileges; make local-admin privileges an explicit choice.
 
+## 0.4.0-preview
+
+- Add the Developer Productivity Toolkit for RTK, Serena, ccusage, and claude-mem.
+- Add claude-mem detection, OpenCode and Claude Code installer launchers, local worker health checks, and telemetry controls.
+- Add unit tests for claude-mem data paths, client detection, and worker port parsing.
+- Keep claude-mem memory data user-owned and untouched by DevPilot.
+
 # Changelog
 
 All notable DevPilot preview releases are documented here.
