@@ -390,6 +390,98 @@ def install_desktop_shortcuts():
             pass
     return launcher,desktop_launcher
 
+def update_opencode_serena_config(content, command=None, enabled=None):
+    """Merge Serena into valid OpenCode JSON without dropping unrelated settings."""
+    try:data=json.loads(content) if content.strip() else {}
+    except json.JSONDecodeError as exc:raise ValueError("OpenCode config is not strict JSON; JSONC/comments are left untouched.") from exc
+    if not isinstance(data,dict):raise ValueError("OpenCode config root must be a JSON object.")
+    mcp=data.setdefault("mcp",{})
+    if not isinstance(mcp,dict):raise ValueError("OpenCode 'mcp' setting must be a JSON object.")
+    entry=mcp.get("serena",{})
+    if not isinstance(entry,dict):raise ValueError("Existing OpenCode Serena entry is not an object.")
+    entry=dict(entry);entry.setdefault("type","local")
+    if command is not None:entry["command"]=list(command)
+    if enabled is not None:entry["enabled"]=bool(enabled)
+    mcp["serena"]=entry
+    return json.dumps(data,indent=2,ensure_ascii=False)+"\n"
+
+
+def summarize_ccusage_json(payload):
+    """Extract fields supplied by ccusage; never infer missing prices."""
+    try:data=json.loads(payload)
+    except (TypeError,json.JSONDecodeError) as exc:raise ValueError("ccusage did not return valid JSON.") from exc
+    if not isinstance(data,dict):raise ValueError("Unexpected ccusage JSON shape.")
+    rows=[]
+    for key in ("daily","weekly","monthly","session","blocks"):
+        value=data.get(key)
+        if isinstance(value,list):rows.extend(x for x in value if isinstance(x,dict))
+        elif isinstance(value,dict):rows.append(value)
+    totals=data.get("totals") if isinstance(data.get("totals"),dict) else None
+    if totals is None:
+        for row in rows:
+            if isinstance(row.get("totals"),dict):totals=row["totals"];break
+    if totals is None:
+        totals={}
+        for row in rows:
+            for key in ("inputTokens","outputTokens","cacheCreationTokens","cacheReadTokens","totalTokens","totalCost","costUSD","cost"):
+                if isinstance(row.get(key),(int,float)):totals[key]=totals.get(key,0)+row[key]
+    token_keys=("inputTokens","outputTokens","cacheCreationTokens","cacheReadTokens","totalTokens")
+    tokens={key:totals[key] for key in token_keys if isinstance(totals.get(key),(int,float))}
+    cost={key:totals[key] for key in ("totalCost","costUSD","cost") if isinstance(totals.get(key),(int,float))}
+    metadata=data.get("metadata") if isinstance(data.get("metadata"),dict) else {}
+    unpriced=metadata.get("unpricedModels") or metadata.get("unknownModels") or data.get("unpricedModels") or []
+    return {"rows":len(rows),"tokens":tokens,"cost":cost,
+            "pricing_note":"Cost fields returned by source; pricing coverage is not independently verified." if cost else "No cost field returned; cost is unavailable, not zero.",
+            "unpriced_models":unpriced}
+
+
+
+def claude_mem_data_dir(home=None, environ=None):
+    home=Path(home or HOME).expanduser()
+    environ=os.environ if environ is None else environ
+    configured=environ.get("CLAUDE_MEM_DATA_DIR","").strip()
+    return Path(configured).expanduser() if configured else home/".claude-mem"
+
+
+def claude_mem_worker_port(data_dir):
+    try:
+        port=int((Path(data_dir)/".worker.port").read_text(encoding="utf-8").strip())
+        return port if 1 <= port <= 65535 else None
+    except (OSError,ValueError):
+        return None
+
+
+def claude_mem_opencode_state(home=None):
+    home=Path(home or HOME).expanduser()
+    config=home/".config"/"opencode"/"opencode.json"
+    plugin=home/".config"/"opencode"/"plugins"/"claude-mem.js"
+    if plugin.is_file():return "Plugin file detected",plugin
+    if config.is_file():
+        try:
+            data=json.loads(config.read_text(encoding="utf-8"))
+            entries=data.get("plugin",[]) if isinstance(data,dict) else []
+            if isinstance(entries,list) and any("claude-mem" in str(x).lower() for x in entries):
+                return "Plugin reference detected",config
+        except (OSError,json.JSONDecodeError):
+            return "Config present; format not verified",config
+    return "Not configured",config
+
+
+def claude_mem_claude_code_state(home=None):
+    root=Path(home or HOME).expanduser()/".claude"/"plugins"
+    if not root.is_dir():return "Not configured",root
+    try:
+        for candidate in root.rglob("claude-mem"):
+            if candidate.is_dir():return "Plugin directory detected",candidate
+        for candidate in root.rglob("hooks.json"):
+            try:
+                if "claude-mem" in candidate.read_text(encoding="utf-8").lower():
+                    return "Hook reference detected",candidate
+            except OSError:continue
+    except OSError:pass
+    return "Not detected",root
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__(); self.title("DevPilot — v"+APP_VERSION)
@@ -402,7 +494,7 @@ class App(tk.Tk):
         self.cfg=Config(); self.backup=Backup(); self.pkgmap={}
         self.agent_rows={}; self.agent_busy=False
         self.db_rows={}; self.db_busy=False
-        self._ui(); self.refresh_packages(); self.refresh_database_servers(); self.refresh_workspaces(); self.refresh_profiles(); self.refresh_agents()
+        self._ui(); self.refresh_packages(); self.refresh_database_servers(); self.refresh_workspaces(); self.refresh_profiles(); self.refresh_agents(); self.refresh_toolkit()
     def _ui(self):
         style=ttk.Style(self)
         try:style.theme_use("clam")
@@ -414,10 +506,10 @@ class App(tk.Tk):
         self.tabs=ttk.Notebook(self);self.tabs.pack(fill="both",expand=True,padx=12,pady=(0,12))
         self.dev=ttk.Frame(self.tabs,padding=10);self.db=ttk.Frame(self.tabs,padding=10);self.ws=ttk.Frame(self.tabs,padding=10)
         self.git=ttk.Frame(self.tabs,padding=10);self.agents=ttk.Frame(self.tabs,padding=10)
-        self.back=ttk.Frame(self.tabs,padding=10)
-        for frame,label in [(self.dev,"Development Setup"),(self.db,"Database Servers"),(self.ws,"Project Workspaces"),(self.git,"Git Accounts & SSH"),(self.agents,"AI Agents"),(self.back,"Backup & Recovery")]:
+        self.back=ttk.Frame(self.tabs,padding=10);self.toolkit=ttk.Frame(self.tabs,padding=10)
+        for frame,label in [(self.dev,"Development Setup"),(self.db,"Database Servers"),(self.ws,"Project Workspaces"),(self.git,"Git Accounts & SSH"),(self.agents,"AI Agents"),(self.toolkit,"Developer Toolkit"),(self.back,"Backup & Recovery")]:
             self.tabs.add(frame,text=label)
-        self._dev_ui();self._db_ui();self._ws_ui();self._git_ui();self._agents_ui();self._backup_ui()
+        self._dev_ui();self._db_ui();self._ws_ui();self._git_ui();self._agents_ui();self._toolkit_ui();self._backup_ui()
     def create_desktop_shortcut(self):
         try:
             menu_launcher,desktop_launcher=install_desktop_shortcuts()
@@ -792,6 +884,334 @@ class App(tk.Tk):
             except OSError as exc:
                 self.gitstatus.config(text=f"Could not launch {name}: {exc}")
         messagebox.showerror("Terminal not found","No supported terminal emulator was found. Install a terminal emulator and try again.")
+
+    def _toolkit_ui(self):
+        ttk.Label(self.toolkit,text="DevPilot — Developer Productivity Toolkit",font=("Sans",16,"bold")).pack(anchor="w")
+        ttk.Label(self.toolkit,text="RTK output optimization • Serena semantic engine • ccusage usage analytics • claude-mem persistent memory",foreground="#555").pack(anchor="w",pady=(2,10))
+        self.tool_tabs=ttk.Notebook(self.toolkit);self.tool_tabs.pack(fill="both",expand=True)
+        self.tool_overview=ttk.Frame(self.tool_tabs,padding=10);self.tool_integrations=ttk.Frame(self.tool_tabs,padding=10);self.tool_metrics=ttk.Frame(self.tool_tabs,padding=10)
+        self.tool_tabs.add(self.tool_overview,text="Overview");self.tool_tabs.add(self.tool_integrations,text="Plugins / Integrations");self.tool_tabs.add(self.tool_metrics,text="Metrics")
+        top=ttk.Frame(self.tool_overview);top.pack(fill="x");ttk.Button(top,text="Refresh status",command=self.refresh_toolkit).pack(side="right")
+        self.tool_tree=ttk.Treeview(self.tool_overview,columns=("install","setup","version"),show="tree headings",height=6)
+        for col,title,width in [("#0","Tool",140),("install","Installation",130),("setup","Integration / Health",340),("version","Version",150)]:
+            self.tool_tree.heading(col,text=title);self.tool_tree.column(col,width=width,anchor="w")
+        self.tool_tree.pack(fill="both",expand=True,pady=8);self.tool_tree.bind("<<TreeviewSelect>>",self._tool_selection_changed)
+        self.tool_detail=tk.StringVar(value="Select RTK, Serena or ccusage to inspect its installation, configuration and actions.")
+        ttk.Label(self.tool_overview,textvariable=self.tool_detail,wraplength=960,justify="left").pack(anchor="w",pady=5)
+        actions=ttk.Frame(self.tool_overview);actions.pack(fill="x",pady=6)
+        ttk.Button(actions,text="Install / Update",command=self.install_selected_tool).pack(side="left")
+        ttk.Button(actions,text="Configure integration",command=self.configure_selected_tool).pack(side="left",padx=6)
+        ttk.Button(actions,text="Diagnostics",command=self.tool_diagnostics).pack(side="left",padx=6)
+        ttk.Button(actions,text="Open data / config",command=self.open_tool_config).pack(side="left",padx=6)
+        ttk.Button(actions,text="Worker health",command=self.check_claude_mem_health).pack(side="left",padx=6)
+        ttk.Button(actions,text="Disable telemetry",command=self.disable_claude_mem_telemetry).pack(side="left",padx=6)
+        ttk.Label(self.tool_integrations,text="Configure RTK and Serena for supported clients. Existing JSON settings are backed up and merged; unsupported JSONC files are left untouched.",foreground="#555",wraplength=950).pack(anchor="w",pady=(0,8))
+        clientrow=ttk.Frame(self.tool_integrations);clientrow.pack(fill="x",pady=4)
+        ttk.Label(clientrow,text="Agent client:").pack(side="left")
+        self.tool_client=tk.StringVar(value="OpenCode")
+        ttk.Combobox(clientrow,textvariable=self.tool_client,state="readonly",values=("OpenCode","Claude Code","Codex"),width=18).pack(side="left",padx=8)
+        ttk.Button(clientrow,text="Configure RTK for client",command=self.configure_rtk_client).pack(side="left",padx=4)
+        ttk.Button(clientrow,text="Configure Serena for OpenCode",command=self.configure_serena_opencode).pack(side="left",padx=4)
+        ttk.Button(clientrow,text="Enable / Disable Serena",command=self.toggle_serena_opencode).pack(side="left",padx=4)
+        self.integration_tree=ttk.Treeview(self.tool_integrations,columns=("path","state","detail"),show="tree headings",height=11)
+        for col,title,width in [("#0","Client / Integration",150),("path","Configuration path",400),("state","State",140),("detail","Detection detail",260)]:
+            self.integration_tree.heading(col,text=title);self.integration_tree.column(col,width=width,anchor="w")
+        self.integration_tree.pack(fill="both",expand=True,pady=8)
+        ia=ttk.Frame(self.tool_integrations);ia.pack(fill="x")
+        ttk.Button(ia,text="Open selected config",command=self.open_selected_integration_config).pack(side="left")
+        ttk.Button(ia,text="Initialize Serena in selected workspace",command=self.initialize_serena).pack(side="left",padx=6)
+        ttk.Button(ia,text="Install claude-mem for OpenCode",command=self.install_claude_mem_opencode).pack(side="left",padx=6)
+        ttk.Button(ia,text="Install claude-mem for Claude Code",command=self.install_claude_mem_claude).pack(side="left",padx=6)
+        ttk.Label(self.tool_metrics,text="Usage is collected directly from local CLIs. Missing cost fields are reported as unavailable; they are never treated as zero.",foreground="#555",wraplength=960).pack(anchor="w",pady=(0,8))
+        mb=ttk.Frame(self.tool_metrics);mb.pack(fill="x")
+        ttk.Button(mb,text="RTK savings report",command=lambda:self.run_tool_report("rtk")).pack(side="left")
+        ttk.Button(mb,text="ccusage daily",command=lambda:self.run_tool_report("daily")).pack(side="left",padx=5)
+        ttk.Button(mb,text="ccusage weekly",command=lambda:self.run_tool_report("weekly")).pack(side="left",padx=5)
+        ttk.Button(mb,text="ccusage session",command=lambda:self.run_tool_report("session")).pack(side="left",padx=5)
+        self.metric_tree=ttk.Treeview(self.tool_metrics,columns=("value","source"),show="tree headings",height=7)
+        for col,title,width in [("#0","Metric",220),("value","Value",220),("source","Source / Coverage",380)]:
+            self.metric_tree.heading(col,text=title);self.metric_tree.column(col,width=width,anchor="w")
+        self.metric_tree.pack(fill="x",pady=8)
+        self.metrics_output=tk.Text(self.tool_metrics,height=10,wrap="word");self.metrics_output.pack(fill="both",expand=True,pady=5)
+        self.tool_status=tk.StringVar(value="Not refreshed yet.");ttk.Label(self.tool_overview,textvariable=self.tool_status,foreground="#555").pack(anchor="w")
+
+    def _client_integration_rows(self):
+        oc=HOME/".config"/"opencode"/"opencode.json";cs=HOME/".claude"/"settings.json";cm=HOME/".claude.json";cx=HOME/".codex"/"config.toml"
+        def has(path,needle):
+            try:return path.is_file() and needle.lower() in path.read_text(encoding="utf-8").lower()
+            except OSError:return False
+        parsed={}
+        if oc.is_file():
+            try:
+                candidate=json.loads(oc.read_text(encoding="utf-8"))
+                if isinstance(candidate,dict):parsed=candidate
+            except (OSError,json.JSONDecodeError):pass
+        mcp=parsed.get("mcp") if isinstance(parsed.get("mcp"),dict) else {}
+        se=mcp.get("serena");plugin=HOME/".config"/"opencode"/"plugins"/"rtk.ts"
+        return [
+            ("OpenCode — RTK",plugin,"Configured" if plugin.is_file() else "Not configured","RTK plugin file" if plugin.is_file() else "Run rtk init --global --opencode"),
+            ("OpenCode — Serena",oc,"Configured" if isinstance(se,dict) and se.get("enabled",True) else "Disabled / Missing","mcp.serena entry" if isinstance(se,dict) else "No Serena MCP entry"),
+            ("Claude Code — RTK",cs,"Configured" if has(cs,"rtk hook claude") else "Not configured","RTK hook reference" if has(cs,"rtk hook claude") else "No RTK hook reference"),
+            ("Claude Code — Serena",cm,"Configured" if has(cm,'"serena"') else "Not configured","Serena reference; runtime not verified" if has(cm,'"serena"') else "No Serena MCP reference"),
+            ("Codex — RTK",HOME/".codex"/"hooks.json","Configured" if has(HOME/".codex"/"hooks.json","rtk") else "Not configured","RTK hook reference" if has(HOME/".codex"/"hooks.json","rtk") else "No RTK hook reference"),
+            ("Codex — Serena",cx,"Configured" if has(cx,"mcp_servers.serena") else "Not configured","Serena MCP section" if has(cx,"mcp_servers.serena") else "No Serena MCP section"),
+        ]
+
+    def refresh_toolkit(self):
+        if not hasattr(self,"tool_tree"):return
+        definitions=[("rtk","RTK","rtk",HOME/".config"/"rtk"),("serena","Serena","serena",HOME/".serena"),("ccusage","ccusage","ccusage",HOME/".config"/"ccusage"),("claude-mem","claude-mem","claude-mem",claude_mem_data_dir())]
+        self.tool_records={};self.tool_tree.delete(*self.tool_tree.get_children());linked={"rtk":[],"serena":[]};rows=self._client_integration_rows()
+        for name,path,state,detail in rows:
+            if "RTK" in name and state=="Configured":linked["rtk"].append(name.split(" — ")[0])
+            if "Serena" in name and state=="Configured":linked["serena"].append(name.split(" — ")[0])
+        for key,label,command,config in definitions:
+            exe=shutil.which(command);install="Installed" if exe else "Not installed";version="—"
+            if exe:
+                try:
+                    r=subprocess.run([exe,"--version"],capture_output=True,text=True,timeout=8,check=False);version=((r.stdout or r.stderr).strip().splitlines() or ["Unavailable"])[0][:110]
+                except (OSError,subprocess.TimeoutExpired):version="Check failed"
+            setup=("Configured in "+", ".join(sorted(set(linked[key]))) if linked.get(key) else "No client integration detected")
+            if key=="ccusage":setup="CLI ready; reports queried on demand" if exe else "Use npx ccusage or install globally"
+            if key=="claude-mem":
+                oc_state,_=claude_mem_opencode_state();cc_state,_=claude_mem_claude_code_state();data_dir=claude_mem_data_dir();port=claude_mem_worker_port(data_dir)
+                install="Installed" if exe else ("Data found" if data_dir.is_dir() else "Not installed")
+                setup="OpenCode: "+oc_state+" | Claude Code: "+cc_state+" | Worker port: "+str(port or "unknown")
+                version="Launcher detected" if exe else "Use npx claude-mem"
+                config=data_dir
+            self.tool_records[key]={"name":label,"exe":exe,"install":install,"version":version,"setup":setup,"config":config}
+            self.tool_tree.insert("","end",iid=key,text=label,values=(install,setup,version))
+        self.integration_tree.delete(*self.integration_tree.get_children())
+        for name,path,state,detail in rows:self.integration_tree.insert("","end",text=name,values=(str(path),state,detail))
+        self.tool_status.set("Detection refreshed. Config presence is distinct from live MCP connectivity.")
+        self._tool_selection_changed()
+
+    def _tool_selection_changed(self,event=None):
+        sel=self.tool_tree.selection()
+        if not sel:return
+        r=self.tool_records.get(sel[0])
+        if r:self.tool_detail.set(f"{r['name']} — {r['install']} | {r['version']}\nClient setup: {r['setup']}\nData/config path: {r['config']}\nLive MCP connectivity is not inferred from a config file.")
+
+    def _selected_tool(self):
+        sel=self.tool_tree.selection()
+        if not sel:messagebox.showinfo("Select a tool","Select RTK, Serena or ccusage first.");return None
+        return self.tool_records.get(sel[0])
+
+    def _run_tool_async(self,command,timeout,callback,cwd=None):
+        def worker():
+            try:
+                result=subprocess.run(command,cwd=cwd,capture_output=True,text=True,timeout=timeout,check=False);code=result.returncode;out=(result.stdout or "")+"\n"+(result.stderr or "")
+            except (OSError,subprocess.TimeoutExpired) as exc:code=1;out=str(exc)
+            try:self.after(0,lambda:callback(code,out))
+            except tk.TclError:pass
+        threading.Thread(target=worker,daemon=True).start()
+
+    def install_selected_tool(self):
+        r=self._selected_tool()
+        if not r:return
+        commands={"RTK":(["sh","-c","curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh"],"curl"),
+                  "Serena":(["uv","tool","install","-p","3.13","serena-agent"],"uv"),
+                  "ccusage":(["npm","install","-g","ccusage"],"npm"),
+                  "claude-mem":(["npx","--yes","claude-mem","install"],"npx")}
+        cmd,manager=commands[r["name"]]
+        if r["install"]=="Installed" and r["name"]!="claude-mem":cmd={"RTK":cmd,"Serena":["uv","tool","upgrade","serena-agent"],"ccusage":["npm","update","-g","ccusage"]}[r["name"]]
+        if not shutil.which(manager):messagebox.showerror("Package manager missing",f"Required command not found: {manager}");return
+        if not messagebox.askyesno("Install / Update "+r["name"],"Run this command?\n\n"+shlex.join(cmd)):return
+        self._run_tool_async(cmd,300,lambda code,out:self._tool_install_done(r["name"],code,out))
+
+    def _tool_install_done(self,name,code,out):
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",out[-12000:]);self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+        if code==0:messagebox.showinfo("Tool operation completed",f"{name} operation completed. Check the refreshed status.")
+        else:messagebox.showerror("Tool operation failed",out[-2500:])
+
+    def configure_selected_tool(self):
+        r=self._selected_tool()
+        if not r:return
+        if r["name"]=="RTK":self.configure_rtk_client()
+        elif r["name"]=="Serena":self.configure_serena_opencode()
+        elif r["name"]=="claude-mem":self.install_claude_mem_opencode()
+        else:messagebox.showinfo("ccusage","ccusage reads supported local coding-agent usage logs; it is not an MCP plugin. Use Metrics for usage reports.")
+
+    def configure_rtk_client(self):
+        exe=shutil.which("rtk")
+        if not exe:messagebox.showerror("RTK not installed","Install RTK first.");return
+        client=self.tool_client.get()
+        commands={"Claude Code":[exe,"init","-g"],"OpenCode":[exe,"init","-g","--opencode"],"Codex":[exe,"init","-g","--codex"]}
+        cmd=commands[client];targets=[HOME/".claude"/"settings.json",HOME/".claude"/"CLAUDE.md",HOME/".config"/"opencode"/"plugins"/"rtk.ts",HOME/".codex"/"hooks.json",HOME/".codex"/"AGENTS.md"]
+        if not messagebox.askyesno("Configure RTK",f"Install RTK integration for {client}?\n\n{shlex.join(cmd)}\n\nRelated config files will be backed up."):return
+        try:backup=self.backup.create(extra_files=targets)
+        except OSError as exc:messagebox.showerror("Backup failed",str(exc));return
+        self._run_tool_async(cmd,120,lambda code,out:self._rtk_setup_done(client,code,out,backup))
+
+    def _rtk_setup_done(self,client,code,out,backup):
+        try:
+            exe=shutil.which("rtk");check=subprocess.run([exe,"init","--show"],capture_output=True,text=True,timeout=15,check=False) if exe else None
+            verification=(check.stdout or check.stderr).strip() if check else "RTK executable unavailable."
+        except (OSError,subprocess.TimeoutExpired) as exc:verification=str(exc)
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Client: {client}\nExit code: {code}\nBackup: {backup}\n\nRTK verification:\n{verification}\n\nOutput:\n{out[-7000:]}")
+        self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+        if code==0:messagebox.showinfo("RTK setup finished",f"RTK setup command completed for {client}. Restart that agent.")
+        else:messagebox.showerror("RTK setup failed",out[-2000:])
+
+    def configure_serena_opencode(self):
+        exe=shutil.which("serena")
+        if not exe:messagebox.showerror("Serena not installed","Install Serena first.");return
+        path=HOME/".config"/"opencode"/"opencode.json"
+        if not messagebox.askyesno("Configure Serena MCP","Add or update Serena as a local MCP server in OpenCode? Existing JSON settings will be backed up and preserved. Restart OpenCode after setup."):return
+        try:
+            old=path.read_text(encoding="utf-8") if path.exists() else ""
+            updated=update_opencode_serena_config(old,[exe,"start-mcp-server","--project-from-cwd"],True)
+            backup=self.backup.create(extra_files=[path]);atomic_write(path,updated,0o600)
+            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Updated: {path}\nBackup: {backup}\nRestart OpenCode to start the Serena MCP process.")
+            self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+            messagebox.showinfo("Serena config saved","OpenCode config updated. Live connectivity can be checked after OpenCode restarts.")
+        except (OSError,ValueError) as exc:messagebox.showerror("Could not configure Serena",str(exc))
+
+    def toggle_serena_opencode(self):
+        path=HOME/".config"/"opencode"/"opencode.json"
+        if not path.is_file():messagebox.showinfo("Serena not configured","Configure Serena for OpenCode first.");return
+        try:
+            data=json.loads(path.read_text(encoding="utf-8"));mcp=data.get("mcp") if isinstance(data,dict) else None;entry=mcp.get("serena") if isinstance(mcp,dict) else None
+            if not isinstance(entry,dict):messagebox.showinfo("Serena not configured","No mcp.serena entry exists.");return
+            enabled=not bool(entry.get("enabled",True))
+            if not messagebox.askyesno("Change Serena state",f"Set Serena enabled = {str(enabled).lower()}?"):return
+            backup=self.backup.create(extra_files=[path]);atomic_write(path,update_opencode_serena_config(json.dumps(data),enabled=enabled),0o600)
+            self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Serena enabled: {enabled}\nBackup: {backup}\nRestart OpenCode for the change to take effect.")
+            self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+        except (OSError,ValueError) as exc:messagebox.showerror("Could not change Serena state",str(exc))
+
+    def open_tool_config(self):
+        r=self._selected_tool()
+        if not r:return
+        path=r["config"]
+        if not path.exists():messagebox.showinfo("Not found",f"No config/data directory found at:\n{path}");return
+        try:subprocess.Popen(["xdg-open",str(path)])
+        except OSError as exc:messagebox.showerror("Could not open location",str(exc))
+
+    def open_selected_integration_config(self):
+        sel=self.integration_tree.selection()
+        if not sel:messagebox.showinfo("Select integration","Select an integration row first.");return
+        path=Path(self.integration_tree.item(sel[0],"values")[0]).expanduser();target=path if path.exists() else path.parent
+        if not target.exists():messagebox.showinfo("Not found",f"Path does not exist:\n{path}");return
+        try:subprocess.Popen(["xdg-open",str(target)])
+        except OSError as exc:messagebox.showerror("Could not open location",str(exc))
+
+    def tool_diagnostics(self):
+        r=self._selected_tool()
+        if not r:return
+        lines=[f"{r['name']} diagnostics",f"Executable: {r['exe'] or 'not found'}",f"Install state: {r['install']}",f"Version: {r['version']}",f"Client setup: {r['setup']}",f"Config/data: {r['config']}"]
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0","\n".join(lines));self.tool_tabs.select(self.tool_metrics)
+
+    def initialize_serena(self):
+        sel=self.wst.selection()
+        if not sel:messagebox.showinfo("Select workspace","Select a project in Project Workspaces first.");return
+        workspace=next((w for w in self.cfg.data["workspaces"] if w["id"]==sel[0]),None)
+        if not workspace:return
+        if not messagebox.askyesno("Initialize Serena",f"Generate Serena project config in:\n{workspace['path']}?"):return
+        exe=shutil.which("serena")
+        if not exe:messagebox.showerror("Serena not installed","Install Serena first.");return
+        self._run_tool_async([exe,"project","generate-yml"],120,lambda code,out:self._serena_setup_done(workspace,code,out),cwd=workspace["path"])
+
+    def _serena_setup_done(self,workspace,code,out):
+        path=Path(workspace["path"])/".serena"/"project.yml"
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Project: {workspace['path']}\nProject config found: {path.is_file()}\nExit code: {code}\n\n{out[-9000:]}")
+        self.tool_tabs.select(self.tool_metrics);self.refresh_toolkit()
+        if code==0:messagebox.showinfo("Serena setup","Serena project command completed. Check .serena/project.yml.")
+        else:messagebox.showerror("Serena setup failed",out[-2000:])
+
+    def run_tool_report(self,kind):
+        if kind=="rtk":
+            exe=shutil.which("rtk");cmd=[exe,"gain"] if exe else None
+        else:
+            exe=shutil.which("ccusage");sub={"daily":"daily","weekly":"weekly","session":"session"}.get(kind,"daily")
+            if exe:cmd=[exe,sub,"--json"]
+            elif shutil.which("npx"):exe=shutil.which("npx");cmd=[exe,"--yes","ccusage",sub,"--json"]
+            else:cmd=None
+        if not cmd:messagebox.showinfo("CLI not found","Install the selected CLI or make it available on PATH.");return
+        for item in self.metric_tree.get_children():self.metric_tree.delete(item)
+        self.metrics_output.delete("1.0","end");self.metrics_output.insert("1.0",f"Running {shlex.join(cmd)}…")
+        self._run_tool_async(cmd,120,lambda code,out:self._tool_report_done(kind,cmd,code,out))
+
+    def _tool_report_done(self,kind,cmd,code,out):
+        self.metrics_output.delete("1.0","end")
+        if kind=="rtk":
+            self.metric_tree.insert("","end",text="RTK gain report",values=("See report","Source: RTK CLI"))
+            self.metrics_output.insert("1.0",f"Source: rtk gain\nExit code: {code}\nCollected: {datetime.now().isoformat(timespec='seconds')}\n\n{out.strip()}")
+        elif code==0:
+            try:
+                summary=summarize_ccusage_json(out)
+                self.metric_tree.insert("","end",text="Rows in report",values=(str(summary["rows"]),"ccusage JSON"))
+                for key,value in summary["tokens"].items():self.metric_tree.insert("","end",text=key,values=(f"{value:,}","Reported by ccusage"))
+                if summary["cost"]:
+                    for key,value in summary["cost"].items():self.metric_tree.insert("","end",text=key,values=("$"+format(value,",.6f"),summary["pricing_note"]))
+                else:self.metric_tree.insert("","end",text="Cost",values=("Unavailable",summary["pricing_note"]))
+                if summary["unpriced_models"]:self.metric_tree.insert("","end",text="Unpriced models",values=(str(summary["unpriced_models"]),"ccusage metadata"))
+                self.metrics_output.insert("1.0",f"Period: {kind}\nRows: {summary['rows']}\nPricing: {summary['pricing_note']}\nSource: {shlex.join(cmd)}\nCollected: {datetime.now().isoformat(timespec='seconds')}\n\nRaw JSON:\n{out[:16000]}")
+            except ValueError as exc:self.metrics_output.insert("1.0",f"{exc}\n\nRaw output:\n{out[:16000]}")
+        else:self.metrics_output.insert("1.0",f"Command failed (exit {code}): {shlex.join(cmd)}\n\n{out[-9000:]}")
+        self.tool_tabs.select(self.tool_metrics)
+
+    def _launch_claude_mem_installer(self,command,title):
+        if not shutil.which("npx"):
+            messagebox.showerror("Node.js / npx missing","Install Node.js 20.19+ (or 22.12+) and npm, then refresh.")
+            return
+        if not messagebox.askyesno(title,"This opens an interactive installer in a terminal. Review its agent and provider choices there. DevPilot will not choose a memory provider or enable cloud sync for you.\n\n"+shlex.join(command)):
+            return
+        shell_command=shlex.join(command)+"; rc=$?; printf '\\nInstaller exited with code %s.\\n' \"$rc\"; read -r -n 1 -s -p 'Press any key to close…'"
+        terminal_specs=[
+            ("x-terminal-emulator",lambda term:[term,"-e","bash","-lc",shell_command]),
+            ("gnome-terminal",lambda term:[term,"--","bash","-lc",shell_command]),
+            ("konsole",lambda term:[term,"-e","bash","-lc",shell_command]),
+            ("kitty",lambda term:[term,"bash","-lc",shell_command]),
+            ("alacritty",lambda term:[term,"-e","bash","-lc",shell_command]),
+        ]
+        for name,builder in terminal_specs:
+            terminal=shutil.which(name)
+            if not terminal:continue
+            try:
+                process=subprocess.Popen(builder(terminal),cwd=str(HOME),start_new_session=True)
+                self.tool_status.set(title+" started in "+name+". Complete setup, then refresh.")
+                def refresh_after_install():
+                    process.wait()
+                    try:self.after(0,self.refresh_toolkit)
+                    except tk.TclError:pass
+                threading.Thread(target=refresh_after_install,daemon=True).start()
+                return
+            except OSError as exc:self.tool_status.set("Could not launch "+name+": "+str(exc))
+        messagebox.showerror("Terminal not found","No supported terminal emulator found. Install x-terminal-emulator or another supported terminal.")
+
+    def install_claude_mem_opencode(self):
+        self._launch_claude_mem_installer(["npx","--yes","claude-mem","install","--ide","opencode"],"Install claude-mem for OpenCode")
+
+    def install_claude_mem_claude(self):
+        self._launch_claude_mem_installer(["npx","--yes","claude-mem","install"],"Install claude-mem")
+
+    def check_claude_mem_health(self):
+        data_dir=claude_mem_data_dir();port=claude_mem_worker_port(data_dir)
+        if not port:
+            messagebox.showinfo("Worker not detected","No valid .worker.port file found in "+str(data_dir)+". The worker may not have started.")
+            return
+        url="http://127.0.0.1:"+str(port)+"/api/health"
+        def worker():
+            try:
+                import urllib.request
+                with urllib.request.urlopen(url,timeout=3) as response:
+                    status=response.status;body=response.read(4096).decode("utf-8","replace")
+                result=(status,body,None)
+            except Exception as exc:result=(None,"",str(exc))
+            def finish():
+                status,body,error=result
+                if error:messagebox.showwarning("claude-mem worker unavailable","Local health request failed:\n"+error+"\n\nMemory data was not changed.")
+                else:
+                    self.metrics_output.delete("1.0","end")
+                    self.metrics_output.insert("1.0","claude-mem worker health\nURL: "+url+"\nHTTP: "+str(status)+"\n\n"+body)
+                    self.tool_tabs.select(self.tool_metrics)
+            try:self.after(0,finish)
+            except tk.TclError:pass
+        threading.Thread(target=worker,daemon=True).start()
+        self.tool_status.set("Checking local claude-mem worker…")
+
+    def disable_claude_mem_telemetry(self):
+        self._launch_claude_mem_installer(["npx","--yes","claude-mem","telemetry","disable"],"Disable claude-mem anonymous telemetry")
 
     def _backup_ui(self):
         ttk.Label(self.back,text="Creates timestamped copies before applying managed Git/SSH changes. Private SSH keys are excluded.",wraplength=900).pack(anchor="w")
