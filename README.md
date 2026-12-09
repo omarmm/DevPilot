@@ -4,7 +4,7 @@
 
 DevPilot is a lightweight desktop utility for setting up and managing a Linux developer workstation. It brings development package management, project workspaces, multiple Git identities, SSH key profiles, safe configuration backups, and terminal AI coding agents into one guided interface.
 
-> **Current status:** Early development / preview (`0.5.0-preview`). Features and configuration behavior may change.
+> **Current status:** Early development / preview (`0.5.1-preview`). Features and configuration behavior may change.
 
 ## Features
 
@@ -98,7 +98,7 @@ The **Developer Toolkit** tab manages four local developer productivity tools:
 - Export a portable `.devpilot.zip` bundle from one Linux workstation and import it on another.
 - Includes selected DevPilot, Git identity, SSH client config, and supported coding-agent configuration files when present.
 - Import previews the archive, creates a safety backup of the destination machine, and rewrites source-home paths in JSON configuration.
-- SSH private keys, shell rc files, GitHub/agent credential stores, database data, project source code, installed packages, and binaries are excluded. Secret-like JSON fields (tokens, API keys, passwords, credentials) are redacted. Transfer private SSH keys separately using a secure method and review host-specific paths after import.
+- SSH private keys, shell rc files, GitHub/agent credential stores, database data, project source code, installed packages, and binaries are excluded. Secret-like JSON fields (tokens, API keys, passwords, credentials) are redacted. Workspace exports retain Git metadata and executable permissions while excluding `.env*`, credentials, `node_modules`, `vendor`, virtual environments, and build caches. Transfer private SSH keys separately using a secure method and review host-specific paths after import.
 
 ### Backup & Recovery
 - Creates timestamped backups before applying managed Git and SSH configuration.
