@@ -138,7 +138,7 @@ def _migration_file_excluded(path):
     if name.endswith((".pem",".key")):return True
     return False
 
-def create_workstation_bundle(home,destination):
+def create_workstation_bundle(home,destination,include_workspaces=False):
     home=Path(home).expanduser().resolve();destination=Path(destination).expanduser()
     destination.parent.mkdir(parents=True,exist_ok=True);items=[];workspace_files=0;workspace_bytes=0
     config_path=home/".config/linux-work-setup/config.json"
@@ -166,7 +166,7 @@ def create_workstation_bundle(home,destination):
             except (OSError,UnicodeError,json.JSONDecodeError) as exc:
                 items.append({"path":relative,"status":"skipped","reason":str(exc)})
         workspace_manifest=[]
-        if workspace_root.is_dir() and workspace_root!=home:
+        if include_workspaces and workspace_root.is_dir() and workspace_root!=home:
             for root in sorted(workspace_root.iterdir()):
                 if not root.is_dir() or root.is_symlink() or root.name.startswith("."):continue
                 root_count=0;root_bytes=0
@@ -184,7 +184,7 @@ def create_workstation_bundle(home,destination):
                 if root_count:
                     workspace_manifest.append({"directory":root.name,"files":root_count,"bytes":root_bytes})
                     workspace_files+=root_count;workspace_bytes+=root_bytes
-        manifest={"format":MIGRATION_FORMAT,"version":MIGRATION_VERSION,"created_at":datetime.now().astimezone().isoformat(),"source_home":str(home),"workspace_root":str(workspace_root),"items":items,"workspaces":workspace_manifest,"workspace_files":workspace_files,"workspace_bytes":workspace_bytes,"excluded":["SSH private keys","GitHub/agent tokens and credential stores","shell rc files (may contain exported secrets)",".env files and credential files","node_modules/vendor/virtual environments/build caches","database data directories","installed OS packages and binaries"],"note":"Workspace folders directly under the configured workspace root are included recursively, except excluded dependencies, caches, environment files and credentials. SSH config is included; referenced private keys must be transferred separately and securely."}
+        manifest={"format":MIGRATION_FORMAT,"version":MIGRATION_VERSION,"created_at":datetime.now().astimezone().isoformat(),"source_home":str(home),"workspace_root":str(workspace_root),"include_workspaces":bool(include_workspaces),"items":items,"workspaces":workspace_manifest,"workspace_files":workspace_files,"workspace_bytes":workspace_bytes,"excluded":["SSH private keys","GitHub/agent tokens and credential stores","shell rc files (may contain exported secrets)",".env files and credential files","node_modules/vendor/virtual environments/build caches","database data directories","installed OS packages and binaries"],"note":"Workspace folders directly under the configured workspace root are included recursively, except excluded dependencies, caches, environment files and credentials. SSH config is included; referenced private keys must be transferred separately and securely."}
         archive.writestr("manifest.json",json.dumps(manifest,indent=2).encode("utf-8"))
     try:os.chmod(destination,0o600)
     except OSError:pass
@@ -1369,6 +1369,8 @@ class App(tk.Tk):
         ttk.Button(local,text="Create backup now",command=self.do_backup).pack(side="left")
         migration=ttk.LabelFrame(self.back,text="Workstation Migration",padding=8);migration.pack(fill="x",pady=6)
         ttk.Label(migration,text="Export selected development configuration from this machine, then import it on another Linux workstation. This does not clone the OS or install packages.",wraplength=930).pack(anchor="w",pady=(0,6))
+        self.include_workspace_projects=tk.BooleanVar(value=False)
+        ttk.Checkbutton(migration,text="Include project folders under Workspace Root (e.g. personal, techwealth, psu)",variable=self.include_workspace_projects).pack(anchor="w",pady=(0,6))
         ttk.Button(migration,text="Export workstation backup…",command=self.export_workstation_backup).pack(side="left")
         ttk.Button(migration,text="Import to this machine…",command=self.import_workstation_backup).pack(side="left",padx=8)
         ttk.Label(migration,text="Private SSH keys and credential stores are deliberately excluded. SSH config is included; transfer private keys separately and securely.",wraplength=930,foreground="#8a5b00").pack(anchor="w",pady=(8,0))
@@ -1940,7 +1942,7 @@ class App(tk.Tk):
         destination=filedialog.asksaveasfilename(title="Export DevPilot workstation backup",defaultextension=".devpilot.zip",filetypes=[("DevPilot workstation backup","*.devpilot.zip"),("ZIP archive","*.zip")],initialfile="devpilot-workstation-"+datetime.now().strftime("%Y%m%d")+".devpilot.zip")
         if not destination:return
         try:
-            manifest=create_workstation_bundle(HOME,destination)
+            manifest=create_workstation_bundle(HOME,destination,include_workspaces=self.include_workspace_projects.get())
             included=[item["path"] for item in manifest["items"] if item["status"]=="included"]
             skipped=[item["path"] for item in manifest["items"] if item["status"]!="included"]
             self.backlog.insert("end",f"Portable workstation backup: {destination}\\nIncluded: {len(included)}\\nSkipped/missing: {len(skipped)}\\n")
