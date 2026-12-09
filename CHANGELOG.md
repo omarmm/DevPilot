@@ -26,6 +26,12 @@
 - Fix claude-mem Install / Update to launch its interactive installer in a visible terminal.
 - Add MATE and XFCE terminal support for interactive installers.
 
+## 0.5.1-preview
+
+- Include top-level project workspace directories in migration archives, preserving Git metadata and executable permissions.
+- Exclude `.env*`, credentials, dependency folders and generated build caches from workspace copies.
+- Preview workspace files during import and back up overwritten destination project files.
+
 ## 0.5.0-preview
 
 - Add portable workstation migration export/import in Backup & Recovery.
