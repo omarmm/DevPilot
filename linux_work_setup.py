@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """DevPilot — Linux development environment manager (preview)."""
 from __future__ import annotations
-import json, os, re, shlex, shutil, subprocess, threading, uuid
+import json, os, re, shlex, shutil, subprocess, threading, uuid, zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION="0.4.2-preview"
+APP_VERSION="0.5.0-preview"
 HOME=Path.home()
 APP_DIR=HOME/".config/linux-work-setup"
 CONFIG_FILE=APP_DIR/"config.json"
@@ -107,6 +107,64 @@ class Backup:
                 if f.is_file(): os.chmod(f,0o600)
         except OSError: pass
         return dest
+
+MIGRATION_FORMAT="devpilot-workstation"
+MIGRATION_VERSION=1
+MIGRATION_FILES=[".config/linux-work-setup/config.json",".gitconfig",".ssh/config",".bashrc",".zshrc",".config/opencode/opencode.json",".claude/settings.json",".codex/config.toml",".config/rtk/config.toml"]
+
+def _rewrite_home_paths(value, old_home, new_home):
+    if isinstance(value,str):return value.replace(old_home,new_home)
+    if isinstance(value,list):return [_rewrite_home_paths(item,old_home,new_home) for item in value]
+    if isinstance(value,dict):return {key:_rewrite_home_paths(item,old_home,new_home) for key,item in value.items()}
+    return value
+
+def create_workstation_bundle(home,destination):
+    home=Path(home).expanduser().resolve();destination=Path(destination).expanduser()
+    destination.parent.mkdir(parents=True,exist_ok=True);items=[]
+    with zipfile.ZipFile(destination,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+        for relative in MIGRATION_FILES:
+            source=home/relative
+            if not source.is_file():
+                items.append({"path":relative,"status":"missing"});continue
+            if source.is_symlink():
+                items.append({"path":relative,"status":"skipped_symlink"});continue
+            try:
+                content=source.read_bytes()
+                if relative.endswith(".json"):
+                    content=json.dumps(json.loads(content.decode("utf-8")),ensure_ascii=False,indent=2).encode("utf-8")
+                archive.writestr("home/"+relative,content)
+                items.append({"path":relative,"status":"included","size":len(content)})
+            except (OSError,UnicodeError,json.JSONDecodeError) as exc:
+                items.append({"path":relative,"status":"skipped","reason":str(exc)})
+        manifest={"format":MIGRATION_FORMAT,"version":MIGRATION_VERSION,"created_at":datetime.now().astimezone().isoformat(),"source_home":str(home),"items":items,"excluded":["SSH private keys","GitHub/agent tokens and credential stores","database data","project source code","installed packages and binaries"],"note":"SSH config is included; referenced private keys must be transferred separately and securely."}
+        archive.writestr("manifest.json",json.dumps(manifest,indent=2).encode("utf-8"))
+    try:os.chmod(destination,0o600)
+    except OSError:pass
+    return manifest
+
+def inspect_workstation_bundle(bundle_path):
+    with zipfile.ZipFile(bundle_path,"r") as archive:
+        names=archive.namelist()
+        if "manifest.json" not in names:raise ValueError("Not a DevPilot workstation backup.")
+        manifest=json.loads(archive.read("manifest.json").decode("utf-8"))
+        if manifest.get("format")!=MIGRATION_FORMAT or manifest.get("version")!=MIGRATION_VERSION:raise ValueError("Unsupported backup format/version.")
+        for name in names:
+            if name.startswith("/") or ".." in Path(name).parts:raise ValueError("Unsafe path detected in backup.")
+        return manifest,[name for name in names if name.startswith("home/") and not name.endswith("/")]
+
+def restore_workstation_bundle(bundle_path,home,backup_manager):
+    manifest,available=inspect_workstation_bundle(bundle_path);home=Path(home).expanduser().resolve()
+    safety_backup=backup_manager.create();restored=[];old_home=manifest.get("source_home","")
+    with zipfile.ZipFile(bundle_path,"r") as archive:
+        for member in available:
+            relative=Path(member).relative_to("home");target=(home/relative).resolve()
+            if not target.is_relative_to(home):raise ValueError("Unsafe destination path.")
+            content=archive.read(member)
+            if relative.suffix.lower()==".json":
+                try:content=json.dumps(_rewrite_home_paths(json.loads(content.decode("utf-8")),old_home,str(home)),ensure_ascii=False,indent=2).encode("utf-8")
+                except (UnicodeError,json.JSONDecodeError):pass
+            target.parent.mkdir(parents=True,exist_ok=True);atomic_write(target,content.decode("utf-8"),0o600);restored.append(str(relative))
+    return safety_backup,restored
 
 def installed_state(pkg):
     q=run(["dpkg-query","-W","-f=${Status}",pkg],8)
@@ -1230,9 +1288,15 @@ class App(tk.Tk):
         self._launch_claude_mem_installer(["npx","--yes","claude-mem","telemetry","disable"],"Disable claude-mem anonymous telemetry")
 
     def _backup_ui(self):
-        ttk.Label(self.back,text="Creates timestamped copies before applying managed Git/SSH changes. Private SSH keys are excluded.",wraplength=900).pack(anchor="w")
-        ttk.Button(self.back,text="Create backup now",command=self.do_backup).pack(anchor="w",pady=10)
-        self.backlog=tk.Text(self.back,height=18);self.backlog.pack(fill="both",expand=True)
+        ttk.Label(self.back,text="Local safety backups and portable workstation migration between Linux machines.",wraplength=950).pack(anchor="w")
+        local=ttk.LabelFrame(self.back,text="Local backup",padding=8);local.pack(fill="x",pady=6)
+        ttk.Button(local,text="Create backup now",command=self.do_backup).pack(side="left")
+        migration=ttk.LabelFrame(self.back,text="Workstation Migration",padding=8);migration.pack(fill="x",pady=6)
+        ttk.Label(migration,text="Export selected development configuration from this machine, then import it on another Linux workstation. This does not clone the OS or install packages.",wraplength=930).pack(anchor="w",pady=(0,6))
+        ttk.Button(migration,text="Export workstation backup…",command=self.export_workstation_backup).pack(side="left")
+        ttk.Button(migration,text="Import to this machine…",command=self.import_workstation_backup).pack(side="left",padx=8)
+        ttk.Label(migration,text="Private SSH keys and credential stores are deliberately excluded. SSH config is included; transfer private keys separately and securely.",wraplength=930,foreground="#8a5b00").pack(anchor="w",pady=(8,0))
+        self.backlog=tk.Text(self.back,height=14);self.backlog.pack(fill="both",expand=True,pady=6)
     def _agents_ui(self):
         ttk.Label(self.agents,text="AI coding agents for your terminal",font=("Sans",13,"bold")).pack(anchor="w")
         ttk.Label(self.agents,text="Install, update, check, and launch official terminal agents. Installers run as your user; no sudo is used.",wraplength=960,foreground="#555").pack(anchor="w",pady=(3,8))
@@ -1793,8 +1857,33 @@ class App(tk.Tk):
             self.cfg.save();win.destroy();self.refresh_workspaces()
         ttk.Button(win,text="Save assignment",command=save).pack(pady=10);win.wait_window()
     def do_backup(self):
-        try:p=self.backup.create();self.backlog.insert("end",f"Backup created: {p}\n");messagebox.showinfo("Backup complete",str(p))
+        try:p=self.backup.create();self.backlog.insert("end",f"Backup created: {p}\\n");messagebox.showinfo("Backup complete",str(p))
         except Exception as e:messagebox.showerror("Backup failed",str(e))
+
+    def export_workstation_backup(self):
+        destination=filedialog.asksaveasfilename(title="Export DevPilot workstation backup",defaultextension=".devpilot.zip",filetypes=[("DevPilot workstation backup","*.devpilot.zip"),("ZIP archive","*.zip")],initialfile="devpilot-workstation-"+datetime.now().strftime("%Y%m%d")+".devpilot.zip")
+        if not destination:return
+        try:
+            manifest=create_workstation_bundle(HOME,destination)
+            included=[item["path"] for item in manifest["items"] if item["status"]=="included"]
+            skipped=[item["path"] for item in manifest["items"] if item["status"]!="included"]
+            self.backlog.insert("end",f"Portable workstation backup: {destination}\\nIncluded: {len(included)}\\nSkipped/missing: {len(skipped)}\\n")
+            messagebox.showinfo("Export complete",f"Backup created.\\nIncluded files: {len(included)}\\nSkipped or missing: {len(skipped)}\\n\\nCopy this archive to the Pop!_OS machine.")
+        except Exception as exc:messagebox.showerror("Export failed",str(exc))
+
+    def import_workstation_backup(self):
+        source=filedialog.askopenfilename(title="Select DevPilot workstation backup",filetypes=[("DevPilot workstation backup","*.devpilot.zip"),("ZIP archive","*.zip")])
+        if not source:return
+        try:
+            manifest,available=inspect_workstation_bundle(source)
+            preview="\\n".join(str(Path(name).relative_to("home")) for name in available)
+            if not messagebox.askyesno("Review workstation restore",f"Source machine: {manifest.get('source_home','unknown')}\\n\\nFiles to restore ({len(available)}):\\n{preview}\\n\\nExisting target files will first be backed up. Continue?"):return
+            safety_backup,restored=restore_workstation_bundle(source,HOME,self.backup)
+            self.backlog.insert("end",f"Restored workstation configuration from: {source}\\nFiles restored: {len(restored)}\\nSafety backup: {safety_backup}\\n")
+            self.cfg=Config();self.refresh_profiles();self.refresh_toolkit()
+            messagebox.showinfo("Import complete",f"Restored {len(restored)} configuration files.\\nSafety backup: {safety_backup}\\n\\nRestart DevPilot and review Git/SSH and agent integrations. Private SSH keys were not imported.")
+        except Exception as exc:messagebox.showerror("Import failed",str(exc))
+
     def _git_repository_root(self, folder):
         """Return the Git work-tree root for a folder, or None when it is not a repository."""
         folder=Path(folder).expanduser().resolve()
