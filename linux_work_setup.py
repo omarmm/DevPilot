@@ -407,33 +407,44 @@ def update_opencode_serena_config(content, command=None, enabled=None):
 
 
 def summarize_ccusage_json(payload):
-    """Extract fields supplied by ccusage; never infer missing prices."""
-    try:data=json.loads(payload)
-    except (TypeError,json.JSONDecodeError) as exc:raise ValueError("ccusage did not return valid JSON.") from exc
-    if not isinstance(data,dict):raise ValueError("Unexpected ccusage JSON shape.")
+    """Extract ccusage JSON even when CLI warnings surround the payload."""
+    if not isinstance(payload,str):raise ValueError('ccusage output must be text.')
+    decoder=json.JSONDecoder()
+    data=None
+    parse_error=None
+    for index,char in enumerate(payload):
+        if char!='{':continue
+        try:
+            candidate,end=decoder.raw_decode(payload[index:])
+        except json.JSONDecodeError as exc:
+            parse_error=exc
+            continue
+        if isinstance(candidate,dict):
+            data=candidate
+            break
+    if data is None:raise ValueError('ccusage did not return a JSON object.') from parse_error
     rows=[]
-    for key in ("daily","weekly","monthly","session","blocks"):
+    for key in ('daily','weekly','monthly','session','blocks'):
         value=data.get(key)
         if isinstance(value,list):rows.extend(x for x in value if isinstance(x,dict))
         elif isinstance(value,dict):rows.append(value)
-    totals=data.get("totals") if isinstance(data.get("totals"),dict) else None
+    totals=data.get('totals') if isinstance(data.get('totals'),dict) else None
     if totals is None:
         for row in rows:
-            if isinstance(row.get("totals"),dict):totals=row["totals"];break
+            if isinstance(row.get('totals'),dict):totals=row['totals'];break
     if totals is None:
         totals={}
         for row in rows:
-            for key in ("inputTokens","outputTokens","cacheCreationTokens","cacheReadTokens","totalTokens","totalCost","costUSD","cost"):
+            for key in ('inputTokens','outputTokens','cacheCreationTokens','cacheReadTokens','totalTokens','totalCost','costUSD','cost'):
                 if isinstance(row.get(key),(int,float)):totals[key]=totals.get(key,0)+row[key]
-    token_keys=("inputTokens","outputTokens","cacheCreationTokens","cacheReadTokens","totalTokens")
+    token_keys=('inputTokens','outputTokens','cacheCreationTokens','cacheReadTokens','totalTokens')
     tokens={key:totals[key] for key in token_keys if isinstance(totals.get(key),(int,float))}
-    cost={key:totals[key] for key in ("totalCost","costUSD","cost") if isinstance(totals.get(key),(int,float))}
-    metadata=data.get("metadata") if isinstance(data.get("metadata"),dict) else {}
-    unpriced=metadata.get("unpricedModels") or metadata.get("unknownModels") or data.get("unpricedModels") or []
-    return {"rows":len(rows),"tokens":tokens,"cost":cost,
-            "pricing_note":"Cost fields returned by source; pricing coverage is not independently verified." if cost else "No cost field returned; cost is unavailable, not zero.",
-            "unpriced_models":unpriced}
-
+    cost={key:totals[key] for key in ('totalCost','costUSD','cost') if isinstance(totals.get(key),(int,float))}
+    metadata=data.get('metadata') if isinstance(data.get('metadata'),dict) else {}
+    unpriced=metadata.get('unpricedModels') or metadata.get('unknownModels') or data.get('unpricedModels') or []
+    return {'rows':len(rows),'tokens':tokens,'cost':cost,
+            'pricing_note':'Cost fields returned by source; pricing coverage is not independently verified.' if cost else 'No cost field returned; cost is unavailable, not zero.',
+            'unpriced_models':unpriced}
 
 
 def claude_mem_data_dir(home=None, environ=None):
