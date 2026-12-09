@@ -189,5 +189,12 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
 
 
 
+    def test_migration_export_redacts_secret_like_json_fields(self):
+        value = {"provider": {"apiKey": "secret-value", "model": "local"}, "access_token": "token-value"}
+        redacted = MODULE._redact_migration_secrets(value)
+        self.assertEqual(redacted, {"provider": {"model": "local"}})
+
+
+
 if __name__ == "__main__":
     unittest.main()
