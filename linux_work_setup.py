@@ -111,6 +111,10 @@ class Backup:
 MIGRATION_FORMAT="devpilot-workstation"
 MIGRATION_VERSION=1
 MIGRATION_FILES=[".config/linux-work-setup/config.json",".gitconfig",".ssh/config",".config/opencode/opencode.json",".claude/settings.json",".codex/config.toml",".config/rtk/config.toml"]
+MIGRATION_SKIP_DIRS={"node_modules","vendor",".venv","venv","__pycache__",".pytest_cache",".mypy_cache",".ruff_cache","dist","build","coverage",".next",".nuxt"}
+MIGRATION_SKIP_NAMES={".env",".env.local",".env.production",".env.development","id_rsa","id_ed25519","id_ecdsa","id_dsa","credentials","credentials.json"}
+MIGRATION_SKIP_SUFFIXES={".pem",".key",".p12",".pfx",".sqlite-wal",".sqlite-shm"}
+
 
 def _rewrite_home_paths(value, old_home, new_home):
     if isinstance(value,str):return value.replace(old_home,new_home)
@@ -125,9 +129,27 @@ def _redact_migration_secrets(value):
     if isinstance(value,list):return [_redact_migration_secrets(item) for item in value]
     return value
 
+def _migration_file_excluded(path):
+    path=Path(path)
+    if any(part in MIGRATION_SKIP_DIRS for part in path.parts):return True
+    name=path.name.lower()
+    if name in MIGRATION_SKIP_NAMES or name.startswith(".env"):return True
+    if path.suffix.lower() in MIGRATION_SKIP_SUFFIXES:return True
+    if name.endswith((".pem",".key")):return True
+    return False
+
 def create_workstation_bundle(home,destination):
     home=Path(home).expanduser().resolve();destination=Path(destination).expanduser()
-    destination.parent.mkdir(parents=True,exist_ok=True);items=[]
+    destination.parent.mkdir(parents=True,exist_ok=True);items=[];workspace_files=0;workspace_bytes=0
+    config_path=home/".config/linux-work-setup/config.json"
+    workspace_root=home/"Projects"
+    try:
+        if config_path.is_file():
+            saved=json.loads(config_path.read_text(encoding="utf-8"))
+            configured=Path(saved.get("settings",{}).get("workspace_root",str(workspace_root))).expanduser()
+            workspace_root=configured if configured.is_absolute() else home/configured
+    except (OSError,UnicodeError,json.JSONDecodeError,TypeError):pass
+    workspace_root=workspace_root.resolve()
     with zipfile.ZipFile(destination,"w",compression=zipfile.ZIP_DEFLATED) as archive:
         for relative in MIGRATION_FILES:
             source=home/relative
@@ -143,7 +165,26 @@ def create_workstation_bundle(home,destination):
                 items.append({"path":relative,"status":"included","size":len(content)})
             except (OSError,UnicodeError,json.JSONDecodeError) as exc:
                 items.append({"path":relative,"status":"skipped","reason":str(exc)})
-        manifest={"format":MIGRATION_FORMAT,"version":MIGRATION_VERSION,"created_at":datetime.now().astimezone().isoformat(),"source_home":str(home),"items":items,"excluded":["SSH private keys","GitHub/agent tokens and credential stores","shell rc files (may contain exported secrets)","database data","project source code","installed packages and binaries"],"note":"SSH config is included; referenced private keys must be transferred separately and securely."}
+        workspace_manifest=[]
+        if workspace_root.is_dir() and workspace_root!=home:
+            for root in sorted(workspace_root.iterdir()):
+                if not root.is_dir() or root.is_symlink() or root.name.startswith("."):continue
+                root_count=0;root_bytes=0
+                for current,dirs,files in os.walk(root,followlinks=False):
+                    current_path=Path(current)
+                    dirs[:]=[d for d in dirs if d not in MIGRATION_SKIP_DIRS and not (current_path/d).is_symlink()]
+                    for filename in files:
+                        source= current_path/filename
+                        if source.is_symlink() or _migration_file_excluded(source.relative_to(root)):continue
+                        try:
+                            relative=source.relative_to(workspace_root)
+                            archive.write(source,"workspaces/"+relative.as_posix())
+                            size=source.stat().st_size;root_count+=1;root_bytes+=size
+                        except OSError:continue
+                if root_count:
+                    workspace_manifest.append({"directory":root.name,"files":root_count,"bytes":root_bytes})
+                    workspace_files+=root_count;workspace_bytes+=root_bytes
+        manifest={"format":MIGRATION_FORMAT,"version":MIGRATION_VERSION,"created_at":datetime.now().astimezone().isoformat(),"source_home":str(home),"workspace_root":str(workspace_root),"items":items,"workspaces":workspace_manifest,"workspace_files":workspace_files,"workspace_bytes":workspace_bytes,"excluded":["SSH private keys","GitHub/agent tokens and credential stores","shell rc files (may contain exported secrets)",".env files and credential files","node_modules/vendor/virtual environments/build caches","database data directories","installed OS packages and binaries"],"note":"Workspace folders directly under the configured workspace root are included recursively, except excluded dependencies, caches, environment files and credentials. SSH config is included; referenced private keys must be transferred separately and securely."}
         archive.writestr("manifest.json",json.dumps(manifest,indent=2).encode("utf-8"))
     try:os.chmod(destination,0o600)
     except OSError:pass
@@ -162,7 +203,15 @@ def inspect_workstation_bundle(bundle_path):
 def restore_workstation_bundle(bundle_path,home,backup_manager):
     manifest,available=inspect_workstation_bundle(bundle_path);home=Path(home).expanduser().resolve()
     safety_backup=backup_manager.create();restored=[];old_home=manifest.get("source_home","")
+    workspace_root=home/"Projects"
+    config_member="home/.config/linux-work-setup/config.json"
     with zipfile.ZipFile(bundle_path,"r") as archive:
+        if config_member in available:
+            try:
+                config=json.loads(archive.read(config_member).decode("utf-8"))
+                configured=Path(_rewrite_home_paths(config.get("settings",{}).get("workspace_root",str(workspace_root)),old_home,str(home))).expanduser()
+                workspace_root=configured if configured.is_absolute() else home/configured
+            except (UnicodeError,json.JSONDecodeError,TypeError):pass
         for member in available:
             relative=Path(member).relative_to("home");target=(home/relative).resolve()
             if not target.is_relative_to(home):raise ValueError("Unsafe destination path.")
@@ -171,6 +220,15 @@ def restore_workstation_bundle(bundle_path,home,backup_manager):
                 try:content=json.dumps(_rewrite_home_paths(json.loads(content.decode("utf-8")),old_home,str(home)),ensure_ascii=False,indent=2).encode("utf-8")
                 except (UnicodeError,json.JSONDecodeError):pass
             target.parent.mkdir(parents=True,exist_ok=True);atomic_write(target,content.decode("utf-8"),0o600);restored.append(str(relative))
+        for member in archive.namelist():
+            if not member.startswith("workspaces/") or member.endswith("/"):continue
+            relative=Path(member).relative_to("workspaces");target=(workspace_root/relative).resolve()
+            if not target.is_relative_to(workspace_root):raise ValueError("Unsafe workspace destination path.")
+            target.parent.mkdir(parents=True,exist_ok=True)
+            with archive.open(member) as source, target.open("wb") as output:shutil.copyfileobj(source,output)
+            try:os.chmod(target,0o600 if target.name.startswith(".") else 0o644)
+            except OSError:pass
+            restored.append("workspace:"+str(relative))
     return safety_backup,restored
 
 def installed_state(pkg):
