@@ -26,6 +26,13 @@
 - Fix claude-mem Install / Update to launch its interactive installer in a visible terminal.
 - Add MATE and XFCE terminal support for interactive installers.
 
+## 0.5.0-preview
+
+- Add portable workstation migration export/import in Backup & Recovery.
+- Preview selected configuration files before restore and create a destination safety backup.
+- Exclude private keys, credential stores, database data, project files, installed packages, and binaries.
+- Rewrite source-home paths in JSON configuration when restoring to a different Linux user/home.
+
 # Changelog
 
 All notable DevPilot preview releases are documented here.
