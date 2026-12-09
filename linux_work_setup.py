@@ -441,7 +441,7 @@ def summarize_ccusage_json(payload):
     tokens={key:totals[key] for key in token_keys if isinstance(totals.get(key),(int,float))}
     cost={key:totals[key] for key in ('totalCost','costUSD','cost') if isinstance(totals.get(key),(int,float))}
     metadata=data.get('metadata') if isinstance(data.get('metadata'),dict) else {}
-    unpriced=metadata.get('unpricedModels') or metadata.get('unknownModels') or data.get('unpricedModels') or []
+    unpriced=metadata.get('unpricedModels') or metadata.get('unknownModels') or data.get('unpricedModels') or (totals.get('unpricedModels') if isinstance(totals,dict) else None) or []
     return {'rows':len(rows),'tokens':tokens,'cost':cost,
             'pricing_note':'Cost fields returned by source; pricing coverage is not independently verified.' if cost else 'No cost field returned; cost is unavailable, not zero.',
             'unpriced_models':unpriced}
