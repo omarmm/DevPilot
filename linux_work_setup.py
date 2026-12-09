@@ -8,7 +8,7 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
-APP_VERSION="0.4.0-preview"
+APP_VERSION="0.4.1-preview"
 HOME=Path.home()
 APP_DIR=HOME/".config/linux-work-setup"
 CONFIG_FILE=APP_DIR/"config.json"
@@ -1124,7 +1124,7 @@ class App(tk.Tk):
         else:
             exe=shutil.which("ccusage");sub={"daily":"daily","weekly":"weekly","session":"session"}.get(kind,"daily")
             if exe:cmd=[exe,sub,"--json"]
-            elif shutil.which("npx"):exe=shutil.which("npx");cmd=[exe,"--yes","ccusage",sub,"--json"]
+            elif shutil.which("npx"):exe=shutil.which("npx");cmd=[exe,"--yes","ccusage@latest",sub,"--json"]
             else:cmd=None
         if not cmd:messagebox.showinfo("CLI not found","Install the selected CLI or make it available on PATH.");return
         for item in self.metric_tree.get_children():self.metric_tree.delete(item)
