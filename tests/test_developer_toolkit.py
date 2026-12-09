@@ -140,5 +140,54 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
         self.assertEqual(result['tokens']['totalTokens'], 15)
 
 
+    def test_workstation_bundle_exports_selected_configs_without_private_keys(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as output:
+            home = Path(source)
+            config = home / ".config" / "linux-work-setup" / "config.json"
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps({"settings": {"workspace_root": str(home / "Projects")}}))
+            ssh = home / ".ssh"
+            ssh.mkdir()
+            (ssh / "config").write_text("Host github.com\\n  IdentityFile ~/.ssh/id_ed25519\\n")
+            (ssh / "id_ed25519").write_text("PRIVATE KEY MUST NOT BE EXPORTED")
+            bundle = Path(output) / "machine.devpilot.zip"
+            manifest = MODULE.create_workstation_bundle(home, bundle)
+            imported, members = MODULE.inspect_workstation_bundle(bundle)
+            self.assertEqual(imported["format"], "devpilot-workstation")
+            self.assertIn("home/.ssh/config", members)
+            self.assertNotIn("home/.ssh/id_ed25519", members)
+            self.assertTrue(any(x["path"] == ".ssh/id_ed25519" for x in manifest["excluded"] if isinstance(x, dict)) is False)
+
+    def test_workstation_bundle_restore_rewrites_home_paths_and_creates_safety_backup(self):
+        import tempfile
+        class FakeBackup:
+            def create(self):
+                return Path("/tmp/pre-restore-backup")
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as output, tempfile.TemporaryDirectory() as target:
+            source_home = Path(source)
+            config = source_home / ".config" / "linux-work-setup" / "config.json"
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps({"settings": {"workspace_root": str(source_home / "Projects")}}))
+            bundle = Path(output) / "machine.devpilot.zip"
+            MODULE.create_workstation_bundle(source_home, bundle)
+            backup, restored = MODULE.restore_workstation_bundle(bundle, target, FakeBackup())
+            self.assertEqual(backup, Path("/tmp/pre-restore-backup"))
+            self.assertIn(".config/linux-work-setup/config.json", restored)
+            restored_config = json.loads((Path(target) / ".config/linux-work-setup/config.json").read_text())
+            self.assertEqual(restored_config["settings"]["workspace_root"], str(Path(target) / "Projects"))
+
+    def test_workstation_bundle_rejects_wrong_format(self):
+        import tempfile
+        import zipfile
+        with tempfile.TemporaryDirectory() as directory:
+            bundle = Path(directory) / "bad.zip"
+            with zipfile.ZipFile(bundle, "w") as archive:
+                archive.writestr("manifest.json", json.dumps({"format": "other", "version": 1}))
+            with self.assertRaises(ValueError):
+                MODULE.inspect_workstation_bundle(bundle)
+
+
+
 if __name__ == "__main__":
     unittest.main()
