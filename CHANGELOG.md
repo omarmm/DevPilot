@@ -17,6 +17,10 @@
 - Add unit tests for claude-mem data paths, client detection, and worker port parsing.
 - Keep claude-mem memory data user-owned and untouched by DevPilot.
 
+## 0.4.1-preview
+
+- Request `ccusage@latest` explicitly when running reports through npx, avoiding stale cached package versions.
+
 # Changelog
 
 All notable DevPilot preview releases are documented here.
