@@ -235,6 +235,8 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
             _, members = MODULE.inspect_workstation_bundle(bundle)
             self.assertFalse(manifest["include_workspaces"])
             self.assertEqual(manifest["workspace_files"], 0)
+            self.assertEqual(manifest["workspace_root"], str(home / "Projects"))
+            self.assertIn("home/.config/linux-work-setup/config.json", members)
             self.assertNotIn("workspaces/personal/app/README.md", members)
 
 
