@@ -84,7 +84,7 @@ export function EmptyState({ icon, title, children, action }: { icon: ReactNode;
 
 export function SkeletonRows({ rows = 4 }: { rows?: number }) {
   return (
-    <div className="list" aria-busy="true" aria-label="Loading">
+    <div className="list" role="status" aria-busy="true" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) => (
         <div className="list-row" key={i}>
           <div className="skeleton" style={{ width: 28, height: 28, borderRadius: 8 }} />

@@ -7,8 +7,10 @@ import type {
   DatabaseSnapshot,
   EnvironmentSnapshot,
   GitSnapshot,
+  Health,
   OverviewSnapshot,
   ProjectsSnapshot,
+  SshDiagnosticsSnapshot,
   TaskHeader,
   TaskSnapshot,
   TaskUpdate,
@@ -65,13 +67,56 @@ const projects: ProjectsSnapshot = {
 const git: GitSnapshot = {
   gitAvailable: true,
   ghAvailable: true,
+  sshAvailable: true,
+  sshKeygenAvailable: true,
   managedGitconfig: true,
   managedSshConfig: true,
   globalUserName: "Dev Example",
   globalUserEmail: "dev@example.com",
+  invalidProfileEntries: 1,
+  globalIncludes: [
+    { condition: `gitdir:${HOME}/Projects/work/**`, includePath: `${HOME}/.config/linux-work-setup/git-profiles/p-work.gitconfig`, profileId: "p-work", exists: true, readable: true, userName: "Dev Example", userEmail: "dev@company.example", health: "ok", label: "Include readable" },
+  ],
   profiles: [
-    { id: "p-personal", name: "Personal", gitName: "Dev Example", email: "dev@example.com", host: "github.com", username: "dev-example", auth: "ssh", hostAlias: "github-personal", keyPath: `${HOME}/.ssh/id_ed25519_github-personal`, keyPathExpanded: `${HOME}/.ssh/id_ed25519_github-personal`, privateKeyPresent: true, publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyOnlyForScreenshots dev@example.com", authStatus: { health: "ok", label: "SSH key ready", detail: "Key pair present. Use Test connection to verify registration." }, assignedWorkspaces: [`${HOME}/Projects/personal`] },
-    { id: "p-work", name: "Work", gitName: "Dev Example", email: "dev@company.example", host: "github.com", username: "dev-company", auth: "https", hostAlias: "", keyPath: "", keyPathExpanded: null, privateKeyPresent: false, publicKey: null, authStatus: { health: "attention", label: "Signed in, inactive", detail: "dev-company is saved in GitHub CLI but another account is active." }, assignedWorkspaces: [`${HOME}/Projects/work`] },
+    { id: "p-personal", name: "Personal", gitName: "Dev Example", email: "dev@example.com", host: "github.com", username: "dev-example", auth: "ssh", hostAlias: "github-personal", keyPath: `${HOME}/.ssh/id_ed25519_github-personal`, keyPathExpanded: `${HOME}/.ssh/id_ed25519_github-personal`, privateKeyPresent: true, publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyOnlyForScreenshots dev@example.com", authStatus: { health: "ok", label: "SSH key ready", detail: "Key pair present. Use Test connection to verify registration." }, assignedWorkspaces: [`${HOME}/Projects/personal`], validationErrors: [], configFile: `${HOME}/.config/linux-work-setup/git-profiles/p-personal.gitconfig`, configFileExists: true, configFileReadable: true, fileUserName: "Dev Example", fileUserEmail: "dev@example.com", isDuplicateIdentity: false, health: "ok", label: "SSH key ready" },
+    { id: "p-work", name: "Work", gitName: "Dev Example", email: "dev@company.example", host: "github.com", username: "dev-company", auth: "https", hostAlias: "", keyPath: "", keyPathExpanded: null, privateKeyPresent: false, publicKey: null, authStatus: { health: "attention", label: "Signed in, inactive", detail: "dev-company is saved in GitHub CLI but another account is active." }, assignedWorkspaces: [`${HOME}/Projects/work`], validationErrors: [], configFile: `${HOME}/.config/linux-work-setup/git-profiles/p-work.gitconfig`, configFileExists: true, configFileReadable: true, fileUserName: "Dev Example", fileUserEmail: "dev@company.example", isDuplicateIdentity: false, health: "attention", label: "Signed in, inactive" },
+    { id: "p-broken", name: "Broken", gitName: "Dev Example", email: "not-an-email", host: "github.com", username: "dev-broken", auth: "https", hostAlias: "", keyPath: "", keyPathExpanded: null, privateKeyPresent: false, publicKey: null, authStatus: { health: "missing", label: "Not signed in", detail: "No GitHub CLI login for dev-broken on github.com." }, assignedWorkspaces: [], validationErrors: ["Commit email must look like name@example.com."], configFile: `${HOME}/.config/linux-work-setup/git-profiles/p-broken.gitconfig`, configFileExists: false, configFileReadable: false, fileUserName: null, fileUserEmail: null, isDuplicateIdentity: false, health: "error", label: "Invalid profile" },
+  ],
+  sshConfig: {
+    present: true,
+    readable: true,
+    health: "attention",
+    label: "Configuration warnings",
+    detail: "1 warning(s); first: ~/.ssh/config:12: unsupported option `Compression` ignored",
+    warnings: ["~/.ssh/config:12: unsupported option `Compression` ignored"],
+    omittedWarnings: 0,
+    globalOptions: [],
+    limitations: [
+      "Values are read from the configuration files as written; DevPilot does not run OpenSSH to resolve the effective configuration.",
+      "Options from other matching Host blocks (including wildcards such as `Host *`), global options and system-wide defaults may change the values that actually apply.",
+      "Match blocks, and files they include, are not evaluated.",
+      "Negated patterns (`!host`) are not listed as hosts and are not evaluated.",
+    ],
+    aliases: [
+      { alias: "github-personal", hostName: "github.com", user: "git", port: 22, identityFiles: [{ path: `${HOME}/.ssh/id_ed25519_github-personal`, exists: true, isSymlink: false, permissions: 384 }], proxyJump: null, source: "~/.ssh/config", isPattern: false, valuesSource: "parsed", hasProxyCommand: false, hasNegatedPatterns: false, includeCondition: null, health: "ok", label: "Parsed", detail: "Values as written in this Host block. OpenSSH's effective configuration was not resolved; global options, wildcard blocks and Match blocks may change what applies." },
+      { alias: "gitlab-work", hostName: "gitlab.com", user: "git", port: 2222, identityFiles: [{ path: `${HOME}/.ssh/id_ed25519_missing`, exists: false, isSymlink: false, permissions: null }], proxyJump: null, source: "~/.ssh/config", isPattern: false, valuesSource: "parsed", hasProxyCommand: false, hasNegatedPatterns: false, includeCondition: null, health: "attention", label: "Identity file missing", detail: `Referenced identity file ${HOME}/.ssh/id_ed25519_missing was not found.` },
+      { alias: "*.example.com", hostName: null, user: "wildcarduser", port: null, identityFiles: [], proxyJump: null, source: "~/.ssh/config", isPattern: true, valuesSource: "parsed", hasProxyCommand: false, hasNegatedPatterns: false, includeCondition: null, health: "unknown", label: "Wildcard pattern", detail: "Pattern entry, not a concrete host; its options apply to every matching host." },
+    ],
+  },
+  sshKeys: [
+    { filename: "id_ed25519_github-personal.pub", keyType: "ssh-ed25519", fingerprint: "SHA256:mockEd25519FingerprintExample", comment: "dev@example.com", permissions: 420, referencedBySshConfig: true, privateKeyPresent: true, health: "ok", label: "Public key valid", detail: "Public key parsed successfully." },
+    { filename: "id_rsa_old.pub", keyType: "ssh-rsa", fingerprint: "SHA256:mockRsaFingerprintExample", comment: "old@example.com", permissions: 420, referencedBySshConfig: false, privateKeyPresent: false, health: "attention", label: "Private key missing", detail: "No matching private key file exists next to this public key." },
+  ],
+};
+
+const sshDiagnostics: SshDiagnosticsSnapshot = {
+  sshAvailable: true,
+  attempted: 2,
+  eligible: 2,
+  limit: 16,
+  diagnostics: [
+    { alias: "github-personal", hostName: "github.com", status: { health: "ok", label: "Connection verified", detail: "SSH authentication succeeded." } },
+    { alias: "gitlab-work", hostName: "gitlab.com", status: { health: "error", label: "Host key unknown", detail: "The host key is not trusted yet." } },
   ],
 };
 
@@ -107,19 +152,44 @@ const backups: BackupEntry[] = [
   { id: "20261209-174003-552901", path: `${HOME}/.local/share/linux-work-setup/backups/20261209-174003-552901`, files: 3, items: [".gitconfig", ".ssh/config", ".config/linux-work-setup/config.json"] },
 ];
 
+// The Overview's Git tile and attention items are derived from the Git mock
+// with the same rules as usecases::overview, so the two never disagree.
+const healthRank: Record<Health, number> = { ok: 0, missing: 1, unknown: 2, attention: 3, error: 4 };
+const worstHealth = (levels: Health[]): Health => levels.reduce<Health>((a, b) => (healthRank[b] > healthRank[a] ? b : a), "ok");
+function gitSection(): OverviewSnapshot["sections"][number] {
+  const ready = git.profiles.filter((p) => p.authStatus.health === "ok").length;
+  const n = git.profiles.length;
+  return {
+    section: "git",
+    health: n === 0 ? "missing" : worstHealth(git.profiles.map((p) => p.authStatus.health)),
+    headline: `${n} ${n === 1 ? "identity" : "identities"}`,
+    detail: `${ready} ready to authenticate`,
+  };
+}
+function gitAttention(): OverviewSnapshot["attention"] {
+  return git.profiles
+    .filter((p) => p.authStatus.health !== "ok")
+    .map((p) => ({
+      section: "git" as const,
+      health: healthRank[p.authStatus.health] > healthRank.attention ? p.authStatus.health : ("attention" as Health),
+      title: `${p.name}: ${p.authStatus.label}`,
+      detail: p.authStatus.detail,
+    }));
+}
+
 const overview: OverviewSnapshot = {
   host: { os: "Linux Mint 22.3", kernel: "6.8.0-49-generic", hostname: "workstation" },
   sections: [
     { section: "environment", health: "attention", headline: "24 installed", detail: "2 updates · 6 missing" },
     { section: "databases", health: "attention", headline: "1 of 2 running", detail: "1 unmanaged process" },
     { section: "projects", health: "ok", headline: "6 projects", detail: "4 Git repositories · 1 root" },
-    { section: "git", health: "attention", headline: "2 identities", detail: "1 ready to authenticate" },
+    gitSection(),
     { section: "agents", health: "ok", headline: "2 of 4 installed", detail: "5 integrations" },
     { section: "toolkit", health: "ok", headline: "4 of 4 ready", detail: "claude-mem worker healthy on port 37700" },
   ],
   attention: [
     { section: "environment", health: "attention", title: "2 package updates available", detail: "Review and update from Environment." },
-    { section: "git", health: "attention", title: "Work: Signed in, inactive", detail: "dev-company is saved in GitHub CLI but another account is active." },
+    ...gitAttention(),
     { section: "databases", health: "attention", title: "PostgreSQL Server is stopped", detail: "Start it from Databases when you need it." },
   ],
 };
@@ -173,6 +243,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     projects_snapshot: () => projects,
     project_details: () => ({ branch: "main", upstream: "origin/main", ahead: 1, behind: 0, changed: 3, untracked: 1, userName: "Dev Example", userEmail: "dev@company.example" }),
     git_snapshot: () => git,
+    ssh_diagnostics: () => sshDiagnostics,
     agents_snapshot: () => agents,
     toolkit_snapshot: () => toolkit,
     backups_list: () => backups,

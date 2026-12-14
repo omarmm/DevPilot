@@ -71,6 +71,7 @@ pub fn run() {
             commands::projects_snapshot,
             commands::project_details,
             commands::git_snapshot,
+            commands::ssh_diagnostics,
             commands::agents_snapshot,
             commands::toolkit_snapshot,
             commands::backups_list,

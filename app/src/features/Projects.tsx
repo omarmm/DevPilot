@@ -98,7 +98,7 @@ export function Projects() {
       {data && data.projects.length > 0 && (
         <div className="projects-layout">
           <Card title="Projects" subtitle={`${data.projects.length} found`}>
-            <div className="list" aria-label="Projects">
+            <div className="list" role="group" aria-label="Projects">
               {data.projects.map((project) => (
                 <button
                   key={project.path}

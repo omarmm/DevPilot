@@ -109,4 +109,12 @@ mod tests {
             "prefix must not match"
         );
     }
+
+    #[test]
+    fn missing_gh_binary_is_unknown_not_signed_out() {
+        use crate::process::FakeRunner;
+        let got = status(&FakeRunner::new(), "github.com", "me");
+        assert_eq!(got.health, Health::Unknown);
+        assert_eq!(got.label, "GitHub CLI missing");
+    }
 }

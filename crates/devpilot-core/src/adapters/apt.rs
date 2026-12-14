@@ -117,7 +117,7 @@ fn dpkg_hard_failure(output: &Output, recognized: usize) -> bool {
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .collect();
-    !(lines.len() > 0
+    !(!lines.is_empty()
         && lines
             .iter()
             .all(|line| line.contains("no packages found matching ")))

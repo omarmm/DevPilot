@@ -115,6 +115,13 @@ pub async fn git_snapshot(state: State<'_, AppState>) -> CoreResult<usecases::gi
 }
 
 #[tauri::command]
+pub async fn ssh_diagnostics(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::git::SshDiagnosticsSnapshot> {
+    blocking(&state, |ctx| usecases::git::ssh_diagnostics(&ctx)).await
+}
+
+#[tauri::command]
 pub async fn agents_snapshot(
     state: State<'_, AppState>,
 ) -> CoreResult<usecases::agents::AgentsSnapshot> {

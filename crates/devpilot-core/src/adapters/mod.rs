@@ -7,5 +7,6 @@ pub mod gh;
 pub mod git;
 pub mod integrations;
 pub mod local_http;
+pub mod ssh;
 pub mod systemd;
 pub mod terminal;

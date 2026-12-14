@@ -40,17 +40,19 @@ Line references point to `linux_work_setup.py` at `356228c`.
 
 | Feature | Current | Target | Status | Tests | Limitations |
 |---|---|---|---|---|---|
-| Profile CRUD | l.1780–1812 | `usecases::git::profiles` with validation (email, host, auth enum) | Legacy | validation tests | G-1 alias regeneration |
-| Ed25519 key generation (no overwrite) | wizard l.1850 | `adapters::ssh::keygen` | Legacy | refuses overwrite | |
-| Copy public key, open provider page | l.1859–1869 | detail actions | Legacy | `ssh_key_settings_url` tests ported | |
+| Profile CRUD | l.1780–1812 | `usecases::git::profiles` with validation (email, host, auth enum) | Legacy | validation tests | G-1 alias regeneration; read-only discovery ported in Phase 2.2, CRUD remains Phase 3 |
+| Ed25519 key generation (no overwrite) | wizard l.1850 | `adapters::ssh::keygen` | Legacy | refuses overwrite | Not in Phase 2.2 (read-only) |
+| Copy public key, open provider page | l.1859–1869 | detail actions | Legacy | `ssh_key_settings_url` tests ported | Public keys are inventoried read-only in Phase 2.2; copy/open actions deferred |
 | ssh-agent load | l.1870 | `adapters::ssh::agent_add` | Legacy | | Agent started by DevPilot lives for the app session only |
-| SSH host aliases (managed block) | l.1885, l.2083 (duplicated) | `domain::ssh_config::render` + `infra::fs::replace_block` | Legacy | render + injection tests | |
-| Test SSH connection | l.1898 | `adapters::ssh::test` | Legacy | output classifier test | |
-| `includeIf` per workspace | l.2066 | `domain::gitconfig::render` (escaped) | Fixed-legacy (S-3) | injection test | |
+| SSH host aliases (managed block) | l.1885, l.2083 (duplicated) | `domain::ssh_config::render` + `infra::fs::replace_block` | Legacy | render + injection tests | Writing remains Phase 3; read-only discovery ported (below) |
+| Test SSH connection | l.1898 | `adapters::ssh::test` | Ported | output classifier + FakeRunner argv tests | Phase 2.2: `ssh_diagnostics` use case, strict host keys + batch mode, max 16 concrete aliases, lazy command (not in snapshot/overview) |
+| `includeIf` per workspace | l.2066 | `domain::gitconfig::render` (escaped) | Ported | injection test + discovery tests (missing/broken/symlink includes) | Phase 2.2 lists and validates existing global includes read-only; writing remains Phase 3 |
 | Apply identity to one repo + verify + rollback | l.2012 | `usecases::git::apply_repo_identity` | Legacy | temp-repo integration test | |
-| HTTPS via `gh auth login --web` + account verification | l.988 | `adapters::gh` + terminal | Legacy | | Needs a desktop terminal |
+| HTTPS via `gh auth login --web` + account verification | l.988 | `adapters::gh` + terminal | Legacy | | Account verification is ported (below); interactive login remains Phase 3 and needs a desktop terminal |
 | Install `gh` via APT | l.951 | environment task | Legacy | | |
-| Per-profile auth status | `github_cli_auth_status` l.421 | `adapters::gh::status` (async, cached) | Legacy | port tests | |
+| Per-profile auth status | `github_cli_auth_status` l.421 | `adapters::gh::status` (async, cached) | Ported | gh parser tests (active/inactive/missing/missing-binary) + use-case tests | SSH profiles report key-pair presence in the snapshot; live connection results come from the separate diagnostics command |
+| Profile & SSH read-only discovery (Phase 2.2) | profile files under `git-profiles/`, `~/.gitconfig`, `~/.ssh/config` | `usecases::git::snapshot` extensions + `domain::ssh_config` parser + `adapters::ssh` (`ssh -G`, `ssh-keygen -l`) | Ported | temp-home + FakeRunner tests: valid/invalid/missing/duplicate profiles, broken includes, permission errors, secret redaction | Private key contents are never read; includes confined to `~/.ssh` (max 8 files); `Match` block options are not enumerated; wildcard patterns are not contacted |
+| Public SSH key inventory | wizard key display | `usecases::git` ssh_keys via `ssh-keygen -l` | Ported | Ed25519/RSA/invalid/duplicate/missing-private/permission tests | Metadata only (type, fingerprint, comment, permissions); fingerprint is Unknown when `ssh-keygen` is unavailable |
 
 ## AI Agents
 

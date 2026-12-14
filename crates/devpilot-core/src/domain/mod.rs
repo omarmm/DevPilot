@@ -5,4 +5,6 @@ pub mod db_access;
 pub mod gitconfig;
 pub mod opencode;
 pub mod processes;
+pub mod ssh_config;
+pub mod ssh_pubkey;
 pub mod status;

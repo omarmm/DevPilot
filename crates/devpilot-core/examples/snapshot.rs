@@ -1,5 +1,5 @@
 //! Read-only diagnostics: print a section snapshot as JSON with its timing.
-//! Usage: cargo run -p devpilot-core --example snapshot -- <overview|environment|databases|agents|toolkit|git|projects|backups>
+//! Usage: cargo run -p devpilot-core --example snapshot -- <overview|environment|databases|agents|toolkit|git|ssh-diagnostics|projects|backups>
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -25,6 +25,7 @@ fn main() {
         "agents" => serde_json::to_value(usecases::agents::snapshot(&ctx)),
         "toolkit" => serde_json::to_value(usecases::toolkit::snapshot(&ctx)),
         "git" => serde_json::to_value(usecases::git::snapshot(&ctx)),
+        "ssh-diagnostics" => serde_json::to_value(usecases::git::ssh_diagnostics(&ctx)),
         "projects" => serde_json::to_value(usecases::projects::snapshot(&ctx)),
         "backups" => serde_json::to_value(usecases::backups::list(&ctx)),
         other => {

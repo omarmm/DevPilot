@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "../App";
-import { setBackend } from "../lib/ipc";
+import { setBackend, type Backend } from "../lib/ipc";
 import { createMockBackend } from "../lib/mock";
 import { resetQueryCache } from "../lib/query";
 
@@ -11,10 +11,49 @@ beforeEach(() => {
   setBackend(createMockBackend({ latency: 0 }));
 });
 
+function recordingMock(): { backend: Backend; calls: string[] } {
+  const inner = createMockBackend({ latency: 0 });
+  const calls: string[] = [];
+  return {
+    calls,
+    backend: {
+      native: false,
+      invoke<T>(command: string, args?: Record<string, unknown>) {
+        calls.push(command);
+        return inner.invoke<T>(command, args);
+      },
+      listen: inner.listen,
+    },
+  };
+}
+
+describe("Overview and SSH diagnostics", () => {
+  it("loading the Overview never triggers SSH diagnostics", async () => {
+    const { backend, calls } = recordingMock();
+    setBackend(backend);
+    render(<App />);
+    await screen.findByText(/items? need your attention|looks good/);
+    expect(calls).toContain("overview_snapshot");
+    expect(calls).not.toContain("ssh_diagnostics");
+  });
+
+  it("the Overview Git tile agrees with the Git snapshot in browser mode", async () => {
+    const backend = createMockBackend({ latency: 0 });
+    const git = await backend.invoke<import("../lib/types").GitSnapshot>("git_snapshot");
+    const overview = await backend.invoke<import("../lib/types").OverviewSnapshot>("overview_snapshot");
+    const tile = overview.sections.find((s) => s.section === "git")!;
+    expect(tile.headline).toBe(`${git.profiles.length} identities`);
+    const ready = git.profiles.filter((p) => p.authStatus.health === "ok").length;
+    expect(tile.detail).toBe(`${ready} ready to authenticate`);
+    const gitAttention = overview.attention.filter((a) => a.section === "git").map((a) => a.title);
+    expect(gitAttention).toEqual(git.profiles.filter((p) => p.authStatus.health !== "ok").map((p) => `${p.name}: ${p.authStatus.label}`));
+  });
+});
+
 describe("DevPilot shell", () => {
   it("shows the overview with section tiles and attention items", async () => {
     render(<App />);
-    expect(await screen.findByText("3 items need your attention")).toBeInTheDocument();
+    expect(await screen.findByText("4 items need your attention")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Environment: 24 installed/ })).toBeInTheDocument();
     expect(screen.getByText("Work: Signed in, inactive")).toBeInTheDocument();
   });
@@ -55,6 +94,16 @@ describe("DevPilot shell", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument();
     expect(screen.queryByText("Moving to the new DevPilot")).not.toBeInTheDocument();
     expect((await screen.findAllByText("api-gateway")).length).toBeGreaterThan(0);
+  });
+
+  it("shows the migrated Git & SSH page instead of the pending placeholder", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Git & SSH/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Git & SSH" })).toBeInTheDocument();
+    expect(screen.queryByText("Moving to the new DevPilot")).not.toBeInTheDocument();
+    expect((await screen.findAllByText("Personal")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("github-personal")).length).toBeGreaterThan(0);
   });
 
   it("switches theme from settings", async () => {

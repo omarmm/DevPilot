@@ -146,7 +146,7 @@ export interface ProfileStatus {
   email: string;
   host: string;
   username: string;
-  auth: "ssh" | "https";
+  auth: string;
   hostAlias: string;
   keyPath: string;
   keyPathExpanded: string | null;
@@ -154,16 +154,109 @@ export interface ProfileStatus {
   publicKey: string | null;
   authStatus: AuthStatus;
   assignedWorkspaces: string[];
+  validationErrors: string[];
+  configFile: string | null;
+  configFileExists: boolean;
+  configFileReadable: boolean;
+  fileUserName: string | null;
+  fileUserEmail: string | null;
+  isDuplicateIdentity: boolean;
+  health: Health;
+  label: string;
+}
+
+export interface SshIdentityRef {
+  path: string;
+  exists: boolean;
+  isSymlink: boolean;
+  permissions: number | null;
+}
+
+export interface SshAliasStatus {
+  alias: string;
+  hostName: string | null;
+  user: string | null;
+  port: number | null;
+  identityFiles: SshIdentityRef[];
+  proxyJump: string | null;
+  source: string;
+  isPattern: boolean;
+  /** Always "parsed": as written in the Host block, not OpenSSH-resolved. */
+  valuesSource: "parsed";
+  hasProxyCommand: boolean;
+  hasNegatedPatterns: boolean;
+  includeCondition: string | null;
+  health: Health;
+  label: string;
+  detail: string;
+}
+
+export interface SshConfigStatus {
+  present: boolean;
+  readable: boolean;
+  health: Health;
+  label: string;
+  detail: string;
+  aliases: SshAliasStatus[];
+  warnings: string[];
+  omittedWarnings: number;
+  globalOptions: string[];
+  limitations: string[];
+}
+
+export interface SshPublicKeyStatus {
+  filename: string;
+  keyType: string | null;
+  fingerprint: string | null;
+  comment: string | null;
+  permissions: number | null;
+  referencedBySshConfig: boolean;
+  privateKeyPresent: boolean;
+  health: Health;
+  label: string;
+  detail: string;
+}
+
+export interface GitIncludeStatus {
+  condition: string;
+  includePath: string;
+  profileId: string | null;
+  exists: boolean;
+  readable: boolean;
+  userName: string | null;
+  userEmail: string | null;
+  health: Health;
+  label: string;
+}
+
+export interface SshDiagnosticStatus {
+  alias: string;
+  hostName: string | null;
+  status: AuthStatus;
+}
+
+export interface SshDiagnosticsSnapshot {
+  sshAvailable: boolean;
+  attempted: number;
+  eligible: number;
+  limit: number;
+  diagnostics: SshDiagnosticStatus[];
 }
 
 export interface GitSnapshot {
   gitAvailable: boolean;
   ghAvailable: boolean;
+  sshAvailable: boolean;
+  sshKeygenAvailable: boolean;
   profiles: ProfileStatus[];
+  invalidProfileEntries: number;
   managedGitconfig: boolean;
   managedSshConfig: boolean;
   globalUserName: string | null;
   globalUserEmail: string | null;
+  globalIncludes: GitIncludeStatus[];
+  sshConfig: SshConfigStatus;
+  sshKeys: SshPublicKeyStatus[];
 }
 
 export interface BinaryInfo {
