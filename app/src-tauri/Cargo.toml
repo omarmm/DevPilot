@@ -1,0 +1,23 @@
+[package]
+name = "devpilot"
+description = "DevPilot — developer workstation and AI tooling manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "devpilot_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true
+devpilot-core = { path = "../../crates/devpilot-core" }

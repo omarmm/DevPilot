@@ -157,11 +157,24 @@ impl Config {
         self.doc.get("ui").cloned().unwrap_or_else(|| json!({}))
     }
 
-    pub fn set_ui(&mut self, ui: Value) -> CoreResult<()> {
-        if !ui.is_object() {
+    /// Shallow-merge `patch` into the stored UI preferences; a `null` value
+    /// removes that key. Unrelated preferences are kept.
+    pub fn set_ui(&mut self, patch: Value) -> CoreResult<()> {
+        let Value::Object(patch) = patch else {
             return Err(CoreError::invalid("UI preferences must be an object."));
+        };
+        let mut ui = match self.doc.remove("ui") {
+            Some(Value::Object(existing)) => existing,
+            _ => serde_json::Map::new(),
+        };
+        for (key, value) in patch {
+            if value.is_null() {
+                ui.remove(&key);
+            } else {
+                ui.insert(key, value);
+            }
         }
-        self.doc.insert("ui".into(), ui);
+        self.doc.insert("ui".into(), Value::Object(ui));
         Ok(())
     }
 
@@ -245,5 +258,17 @@ mod tests {
         let (_d, paths) = paths();
         let mut cfg = Config::load(&paths).unwrap();
         assert!(cfg.set_workspace_root("relative/dir").is_err());
+    }
+
+    #[test]
+    fn ui_preferences_merge_instead_of_replacing() {
+        let (_dir, paths) = paths();
+        let mut cfg = Config::load(&paths).unwrap();
+        cfg.set_ui(json!({"theme": "dark"})).unwrap();
+        cfg.set_ui(json!({"lastSection": "environment"})).unwrap();
+        assert_eq!(cfg.ui(), json!({"theme": "dark", "lastSection": "environment"}));
+        cfg.set_ui(json!({"theme": null})).unwrap();
+        assert_eq!(cfg.ui(), json!({"lastSection": "environment"}));
+        assert!(cfg.set_ui(json!("dark")).is_err());
     }
 }

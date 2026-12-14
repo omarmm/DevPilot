@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/devpilot-core"]
+members = ["crates/devpilot-core", "app/src-tauri"]
 
 [workspace.package]
 version = "0.6.0-alpha.1"

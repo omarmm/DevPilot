@@ -10,9 +10,9 @@ Line references point to `linux_work_setup.py` at `356228c`.
 
 | Feature | Current implementation | Target | Status | Tests required | Known limitations |
 |---|---|---|---|---|---|
-| Package groups catalogue | `GROUPS` l.22 | `core::catalog::packages` | Legacy | catalogue snapshot | APT only |
-| Package status (installed / missing / update) | `installed_state` l.245, 2 procs per pkg, UI thread | `adapters::apt::status_many`: one `dpkg-query` + one `apt-cache policy` | Legacy | parser tests on captured output | Depends on the apt cache being fresh |
-| Install missing / update selected | `install`/`_apt` l.1409 | `usecases::environment::install` → task, `apt` resource lock | Legacy | argv builder test; fake-runner task test | No `apt update` first (unchanged; documented) |
+| Package groups catalogue | `GROUPS` l.22 | `core::catalog::packages` | Ported | catalogue snapshot | APT only |
+| Package status (installed / missing / update) | `installed_state` l.245, 2 procs per pkg, UI thread | `adapters::apt::status_many`: one `dpkg-query` + one `apt-cache policy` | Ported | parser tests on captured output | Depends on the apt cache being fresh |
+| Install missing / update selected | `install`/`_apt` l.1409 | `usecases::environment::install` → task, `apt` resource lock | Ported | argv builder test; fake-runner task test | No `apt update` first (unchanged; documented) |
 
 ## Databases
 

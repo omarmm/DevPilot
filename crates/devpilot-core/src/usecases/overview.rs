@@ -112,7 +112,7 @@ pub fn snapshot(ctx: &Ctx) -> CoreResult<OverviewSnapshot> {
             let ready = g.profiles.iter().filter(|p| p.auth_status.health == Health::Ok).count();
             sections.push(SectionHealth { section: "git", health: if g.profiles.is_empty() { Health::Missing } else { worst }, headline: plural(g.profiles.len(), "identity"), detail: format!("{ready} ready to authenticate") });
             for p in g.profiles.iter().filter(|p| p.auth_status.health != Health::Ok) {
-                attention.push(AttentionItem { section: "git", health: p.auth_status.health.max(Health::Attention), title: format!("{}: {}", p.profile.name, p.auth_status.label), detail: p.auth_status.detail.clone() });
+                attention.push(AttentionItem { section: "git", health: p.auth_status.health.max(Health::Attention), title: format!("{}: {}", p.name, p.auth_status.label), detail: p.auth_status.detail.clone() });
             }
         }
         Err(err) => sections.push(SectionHealth { section: "git", health: Health::Error, headline: "Check failed".into(), detail: err.message }),

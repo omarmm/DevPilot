@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use super::Ctx;
 use crate::adapters::gh::{self, AuthStatus};
-use crate::config::{Config, GitProfile};
+use crate::config::Config;
 use crate::domain::status::Health;
 use crate::error::CoreResult;
 use crate::fsutil::read_or_empty;
@@ -13,8 +13,15 @@ use crate::paths::{GIT_BEGIN, SSH_BEGIN};
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileStatus {
-    #[serde(flatten)]
-    pub profile: GitProfile,
+    pub id: String,
+    pub name: String,
+    pub git_name: String,
+    pub email: String,
+    pub host: String,
+    pub username: String,
+    pub auth: String,
+    pub host_alias: String,
+    pub key_path: String,
     pub key_path_expanded: Option<PathBuf>,
     pub private_key_present: bool,
     pub public_key: Option<String>,
@@ -61,7 +68,15 @@ pub fn snapshot(ctx: &Ctx) -> CoreResult<GitSnapshot> {
                     };
                     ProfileStatus {
                         assigned_workspaces: workspaces.iter().filter(|w| w.git_profile_id.as_deref() == Some(&p.id)).map(|w| w.path.clone()).collect(),
-                        profile: p.clone(),
+                        id: p.id.clone(),
+                        name: p.name.clone(),
+                        git_name: p.git_name.clone(),
+                        email: p.email.clone(),
+                        host: p.host.clone(),
+                        username: p.username.clone(),
+                        auth: p.auth.clone(),
+                        host_alias: p.host_alias.clone(),
+                        key_path: p.key_path.clone(),
                         key_path_expanded: key,
                         private_key_present: private_present,
                         public_key,

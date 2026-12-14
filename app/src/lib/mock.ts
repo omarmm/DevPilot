@@ -1,0 +1,198 @@
+// In-memory backend used outside Tauri (browser development, unit tests,
+// documentation screenshots). It never touches the real system.
+import type { Backend } from "./ipc";
+import type {
+  AgentsSnapshot,
+  BackupEntry,
+  DatabaseSnapshot,
+  EnvironmentSnapshot,
+  GitSnapshot,
+  OverviewSnapshot,
+  ProjectsSnapshot,
+  TaskHeader,
+  TaskSnapshot,
+  TaskUpdate,
+  ToolkitSnapshot,
+} from "./types";
+
+const HOME = "/home/dev";
+
+const pkg = (name: string, installed: string | null, candidate: string | null) => ({
+  name,
+  installed,
+  candidate,
+  health: installed ? (candidate && candidate !== installed ? "attention" : "ok") : candidate ? "missing" : "unknown",
+  label: installed ? (candidate && candidate !== installed ? "Update available" : "Installed") : candidate ? "Not installed" : "Unavailable in APT sources",
+}) as const;
+
+export const sampleEnvironment: EnvironmentSnapshot = {
+  aptAvailable: true,
+  counts: { installed: 24, updates: 2, missing: 6, unavailable: 0 },
+  groups: [
+    { id: "essentials", name: "Essentials", description: "Version control, downloads, compilers and archive tools.", health: "attention", packages: [pkg("git", "1:2.43.0-1", "1:2.43.0-2"), pkg("curl", "8.5.0-2", "8.5.0-2"), pkg("wget", "1.21.4", "1.21.4"), pkg("build-essential", "12.10", "12.10"), pkg("ca-certificates", "20240203", "20240203"), pkg("gnupg", "2.4.4", "2.4.4"), pkg("unzip", "6.0-28", "6.0-28")] },
+    { id: "php", name: "PHP / Laravel", description: "PHP runtime, common extensions and Composer.", health: "missing", packages: [pkg("php", null, "2:8.3"), pkg("php-cli", null, "2:8.3"), pkg("php-common", null, "2:93"), pkg("php-mysql", null, "2:8.3"), pkg("php-xml", null, "2:8.3"), pkg("php-curl", "2:8.3", "2:8.3"), pkg("php-mbstring", "2:8.3", "2:8.3"), pkg("php-zip", "2:8.3", "2:8.3"), pkg("composer", null, "2.7.1")] },
+    { id: "python", name: "Python / FastAPI / AI", description: "Python 3 with pip, venv, headers and pipx.", health: "ok", packages: [pkg("python3", "3.12.3", "3.12.3"), pkg("python3-pip", "24.0", "24.0"), pkg("python3-venv", "3.12.3", "3.12.3"), pkg("python3-dev", "3.12.3", "3.12.3"), pkg("pipx", "1.4.3", "1.4.3")] },
+    { id: "node", name: "Node.js", description: "Distribution Node.js and npm.", health: "ok", packages: [pkg("nodejs", "18.19.1", "18.19.1"), pkg("npm", "9.2.0", "9.2.0")] },
+    { id: "db-clients", name: "Database clients", description: "Command-line clients for MySQL, SQLite and PostgreSQL.", health: "ok", packages: [pkg("mysql-client", "8.0.40", "8.0.40"), pkg("sqlite3", "3.45.1", "3.45.1"), pkg("postgresql-client", "16+257", "16+257")] },
+    { id: "docker", name: "Docker", description: "Docker Engine and the Compose v2 plugin.", health: "attention", packages: [pkg("docker.io", "24.0.7", "26.1.3"), pkg("docker-compose-v2", "2.24.6", "2.24.6")] },
+    { id: "utilities", name: "Utilities", description: "Process viewer, tree, jq and the OpenSSH client.", health: "ok", packages: [pkg("htop", "3.3.0", "3.3.0"), pkg("tree", "2.1.1", "2.1.1"), pkg("jq", "1.7.1", "1.7.1"), pkg("openssh-client", "1:9.6p1", "1:9.6p1")] },
+  ],
+};
+
+const databases: DatabaseSnapshot = {
+  systemdAvailable: true,
+  servers: [
+    { id: "mysql", name: "MySQL Server", engine: "mysql", package: "mysql-server", service: "mysql", port: 3306, conflicts: ["mariadb"], clients: ["mysql"], installedVersion: "8.0.40-0ubuntu0.24.04.1", candidateVersion: "8.0.40-0ubuntu0.24.04.1", unitLoaded: true, active: "active", enabled: "enabled", health: "ok", label: "Running", blockers: [], canConfigureAccess: true },
+    { id: "mariadb", name: "MariaDB Server", engine: "mariadb", package: "mariadb-server", service: "mariadb", port: 3306, conflicts: ["mysql"], clients: ["mariadb", "mysql"], installedVersion: null, candidateVersion: "1:10.11.8", unitLoaded: false, active: "not installed", enabled: "—", health: "missing", label: "Not installed", blockers: ["MySQL Server is installed and uses the same default port."], canConfigureAccess: false },
+    { id: "postgresql", name: "PostgreSQL Server", engine: "postgresql", package: "postgresql", service: "postgresql", port: 5432, conflicts: [], clients: ["psql"], installedVersion: "16+257", candidateVersion: "16+257", unitLoaded: true, active: "inactive", enabled: "disabled", health: "attention", label: "Stopped", blockers: [], canConfigureAccess: false },
+    { id: "redis", name: "Redis Server", engine: "redis", package: "redis-server", service: "redis-server", port: 6379, conflicts: [], clients: ["redis-cli"], installedVersion: null, candidateVersion: "5:7.0.15", unitLoaded: false, active: "not installed", enabled: "—", health: "missing", label: "Not installed", blockers: [], canConfigureAccess: false },
+  ],
+  unmanaged: [{ pid: 48211, name: "Redis server", binary: "/opt/redis/bin/redis-server", port: 6380, datadir: null, socket: null }],
+};
+
+const projects: ProjectsSnapshot = {
+  roots: [{ path: `${HOME}/Projects`, primary: true, exists: true, gitProfileId: null }],
+  projects: [
+    { name: "api-gateway", path: `${HOME}/Projects/work/api-gateway`, root: `${HOME}/Projects`, isGit: true, workspaceId: null, gitProfileId: "p-work", hasSerena: true },
+    { name: "billing-service", path: `${HOME}/Projects/work/billing-service`, root: `${HOME}/Projects`, isGit: true, workspaceId: null, gitProfileId: "p-work", hasSerena: false },
+    { name: "dotfiles", path: `${HOME}/Projects/personal/dotfiles`, root: `${HOME}/Projects`, isGit: true, workspaceId: null, gitProfileId: "p-personal", hasSerena: false },
+    { name: "Personal", path: `${HOME}/Projects/personal`, root: `${HOME}/Projects`, isGit: false, workspaceId: "w-personal", gitProfileId: "p-personal", hasSerena: false },
+    { name: "web-dashboard", path: `${HOME}/Projects/personal/web-dashboard`, root: `${HOME}/Projects`, isGit: true, workspaceId: null, gitProfileId: "p-personal", hasSerena: true },
+    { name: "Work", path: `${HOME}/Projects/work`, root: `${HOME}/Projects`, isGit: false, workspaceId: "w-work", gitProfileId: "p-work", hasSerena: false },
+  ],
+};
+
+const git: GitSnapshot = {
+  gitAvailable: true,
+  ghAvailable: true,
+  managedGitconfig: true,
+  managedSshConfig: true,
+  globalUserName: "Dev Example",
+  globalUserEmail: "dev@example.com",
+  profiles: [
+    { id: "p-personal", name: "Personal", gitName: "Dev Example", email: "dev@example.com", host: "github.com", username: "dev-example", auth: "ssh", hostAlias: "github-personal", keyPath: `${HOME}/.ssh/id_ed25519_github-personal`, keyPathExpanded: `${HOME}/.ssh/id_ed25519_github-personal`, privateKeyPresent: true, publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyOnlyForScreenshots dev@example.com", authStatus: { health: "ok", label: "SSH key ready", detail: "Key pair present. Use Test connection to verify registration." }, assignedWorkspaces: [`${HOME}/Projects/personal`] },
+    { id: "p-work", name: "Work", gitName: "Dev Example", email: "dev@company.example", host: "github.com", username: "dev-company", auth: "https", hostAlias: "", keyPath: "", keyPathExpanded: null, privateKeyPresent: false, publicKey: null, authStatus: { health: "attention", label: "Signed in, inactive", detail: "dev-company is saved in GitHub CLI but another account is active." }, assignedWorkspaces: [`${HOME}/Projects/work`] },
+  ],
+};
+
+const integrations = (agent: string, rtk: boolean, serena: boolean, mem: boolean) => [
+  { agent, tool: "rtk", health: rtk ? "ok" : "missing", label: rtk ? "Configured" : "Not configured", detail: rtk ? "RTK hook configured" : "No RTK hook", path: `${HOME}/.config/${agent}` },
+  { agent, tool: "serena", health: serena ? "ok" : "missing", label: serena ? "Configured" : "Not configured", detail: serena ? "Serena MCP server declared" : "No Serena MCP entry", path: `${HOME}/.config/${agent}` },
+  { agent, tool: "claude-mem", health: mem ? "ok" : "missing", label: mem ? "Configured" : "Not configured", detail: mem ? "Plugin detected" : "No plugin", path: `${HOME}/.config/${agent}` },
+] as AgentsSnapshot["agents"][number]["integrations"];
+
+const agents: AgentsSnapshot = {
+  curlAvailable: true,
+  agents: [
+    { id: "claude", name: "Claude Code", vendor: "Anthropic", command: "claude", installCommand: "curl -fsSL https://claude.ai/install.sh | bash", docs: "https://code.claude.com/docs/en/getting-started", note: null, binary: { command: "claude", path: `${HOME}/.local/bin/claude`, version: "2.1.0 (Claude Code)" }, health: "ok", label: "Installed", integrations: integrations("claude", true, true, true) },
+    { id: "opencode", name: "OpenCode", vendor: "SST", command: "opencode", installCommand: "curl -fsSL https://opencode.ai/v2/install | bash", docs: "https://opencode.ai/docs/", note: null, binary: { command: "opencode", path: `${HOME}/.opencode/bin/opencode`, version: "opencode v2.4.2" }, health: "ok", label: "Installed", integrations: integrations("opencode", false, true, false) },
+    { id: "codex", name: "Codex CLI", vendor: "OpenAI", command: "codex", installCommand: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", docs: "https://learn.chatgpt.com/docs/cli", note: null, binary: { command: "codex", path: null, version: null }, health: "missing", label: "Not installed", integrations: integrations("codex", false, false, false).slice(0, 2) },
+    { id: "copilot", name: "GitHub Copilot CLI", vendor: "GitHub", command: "copilot", installCommand: "curl -fsSL https://gh.io/copilot-install | bash", docs: "https://docs.github.com/en/copilot", note: "Requires an eligible Copilot subscription.", binary: { command: "copilot", path: null, version: null }, health: "missing", label: "Not installed", integrations: [] },
+  ],
+};
+
+const toolkit: ToolkitSnapshot = {
+  npxAvailable: true,
+  claudeMem: { dataDir: `${HOME}/.claude-mem`, dataPresent: true, workerPort: 37700, workerVersion: "17.4.0" },
+  tools: [
+    { id: "rtk", name: "RTK", purpose: "Compresses command output for coding agents and reports token savings.", command: "rtk", install: { kind: "vendorScript", command: "curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh", requires: "curl" }, docs: "https://github.com/rtk-ai/rtk", binary: { command: "rtk", path: `${HOME}/.local/bin/rtk`, version: "rtk 0.31.0" }, health: "ok", label: "Installed", configuredIn: ["claude"], installerAvailable: true },
+    { id: "serena", name: "Serena", purpose: "Semantic code navigation and project context over MCP.", command: "serena", install: { kind: "argv", install: ["uv", "tool", "install", "-p", "3.13", "serena-agent"], upgrade: ["uv", "tool", "upgrade", "serena-agent"], requires: "uv" }, docs: "https://github.com/oraios/serena", binary: { command: "serena", path: `${HOME}/.local/bin/serena`, version: "serena 0.1.4" }, health: "ok", label: "Installed", configuredIn: ["claude", "opencode"], installerAvailable: true },
+    { id: "ccusage", name: "ccusage", purpose: "Local token and cost analytics for coding agents.", command: "ccusage", install: { kind: "argv", install: ["npm", "install", "-g", "ccusage"], upgrade: ["npm", "update", "-g", "ccusage"], requires: "npm" }, docs: "https://github.com/ryoppippi/ccusage", binary: { command: "ccusage", path: null, version: null }, health: "ok", label: "Runs on demand via npx", configuredIn: [], installerAvailable: true },
+    { id: "claude-mem", name: "claude-mem", purpose: "Persistent cross-session memory for coding agents (local by default).", command: "claude-mem", install: { kind: "interactive", argv: ["npx", "--yes", "claude-mem", "install"], requires: "npx" }, docs: "https://github.com/thedotmack/claude-mem", binary: { command: "claude-mem", path: null, version: null }, health: "ok", label: "Installed (plugin)", configuredIn: ["claude"], installerAvailable: true },
+  ],
+};
+
+const backups: BackupEntry[] = [
+  { id: "20261214-091522-118204", path: `${HOME}/.local/share/linux-work-setup/backups/20261214-091522-118204`, files: 4, items: [".gitconfig", ".ssh/config", ".bashrc", ".config/linux-work-setup/config.json"] },
+  { id: "20261209-174003-552901", path: `${HOME}/.local/share/linux-work-setup/backups/20261209-174003-552901`, files: 3, items: [".gitconfig", ".ssh/config", ".config/linux-work-setup/config.json"] },
+];
+
+const overview: OverviewSnapshot = {
+  host: { os: "Linux Mint 22.3", kernel: "6.8.0-49-generic", hostname: "workstation" },
+  sections: [
+    { section: "environment", health: "attention", headline: "24 installed", detail: "2 updates · 6 missing" },
+    { section: "databases", health: "attention", headline: "1 of 2 running", detail: "1 unmanaged process" },
+    { section: "projects", health: "ok", headline: "6 projects", detail: "4 Git repositories · 1 root" },
+    { section: "git", health: "attention", headline: "2 identities", detail: "1 ready to authenticate" },
+    { section: "agents", health: "ok", headline: "2 of 4 installed", detail: "5 integrations" },
+    { section: "toolkit", health: "ok", headline: "4 of 4 ready", detail: "claude-mem worker healthy on port 37700" },
+  ],
+  attention: [
+    { section: "environment", health: "attention", title: "2 package updates available", detail: "Review and update from Environment." },
+    { section: "git", health: "attention", title: "Work: Signed in, inactive", detail: "dev-company is saved in GitHub CLI but another account is active." },
+    { section: "databases", health: "attention", title: "PostgreSQL Server is stopped", detail: "Start it from Databases when you need it." },
+  ],
+};
+
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function createMockBackend(options: { latency?: number } = {}): Backend {
+  const latency = options.latency ?? 250;
+  const listeners = new Map<string, Set<(p: unknown) => void>>();
+  const tasks: TaskSnapshot[] = [];
+  let nextId = 1;
+
+  const emit = (update: TaskUpdate) => listeners.get("task://update")?.forEach((h) => h(update));
+  const runFakeTask = (title: string, kind: string, steps: string[]) => {
+    const id = nextId++;
+    const header: TaskHeader = { id, title, kind, resource: kind, status: "running", progress: null, message: "Waiting for administrator authorization…", startedMs: Date.now(), finishedMs: null, error: null, result: null };
+    const snap: TaskSnapshot = { ...header, log: [] };
+    tasks.unshift(snap);
+    emit({ task: header, lines: [] });
+    steps.forEach((line, i) => {
+      setTimeout(() => {
+        snap.log.push(line);
+        snap.message = "Running APT…";
+        snap.progress = (i + 1) / (steps.length + 1);
+        emit({ task: { ...snap }, lines: [line] });
+      }, 350 * (i + 1));
+    });
+    setTimeout(() => {
+      Object.assign(snap, { status: "succeeded", progress: 1, finishedMs: Date.now(), message: null, result: {} });
+      emit({ task: { ...snap }, lines: [] });
+    }, 350 * (steps.length + 2));
+    return id;
+  };
+
+  const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
+    app_info: () => ({ version: "0.6.0-alpha.1", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
+    ui_prefs_get: () => ({}),
+    ui_prefs_set: () => null,
+    overview_snapshot: () => overview,
+    environment_snapshot: () => sampleEnvironment,
+    environment_install: (args) => {
+      const packages = args.packages as string[];
+      return runFakeTask(`${args.upgrade ? "Update" : "Install"} ${packages.length === 1 ? packages[0] : `${packages.length} packages`}`, "apt", [
+        `$ pkexec apt-get install -y ${args.upgrade ? "--only-upgrade " : ""}${packages.join(" ")}`,
+        "Reading package lists...",
+        "Building dependency tree...",
+        ...packages.map((p) => `Setting up ${p} ...`),
+      ]);
+    },
+    databases_snapshot: () => databases,
+    projects_snapshot: () => projects,
+    project_details: () => ({ branch: "main", upstream: "origin/main", ahead: 1, behind: 0, changed: 3, untracked: 1, userName: "Dev Example", userEmail: "dev@company.example" }),
+    git_snapshot: () => git,
+    agents_snapshot: () => agents,
+    toolkit_snapshot: () => toolkit,
+    backups_list: () => backups,
+    tasks_list: () => tasks,
+    task_cancel: () => null,
+    open_path: () => null,
+  };
+
+  return {
+    native: false,
+    async invoke<T>(command: string, args: Record<string, unknown> = {}) {
+      await delay(latency);
+      const handler = handlers[command];
+      if (!handler) throw { code: "unsupported", message: `Mock backend has no command ${command}`, hint: null, detail: null };
+      return structuredClone(handler(args)) as T;
+    },
+    async listen(event, handler) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event)!.add(handler);
+      return () => listeners.get(event)?.delete(handler);
+    },
+  };
+}
