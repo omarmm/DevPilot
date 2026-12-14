@@ -1,0 +1,24 @@
+//! Orchestration and policy. Use cases take a [`Ctx`] so they run identically
+//! under the Tauri shell, tests (FakeRunner + temp home) or a future CLI.
+
+use std::sync::Arc;
+
+use crate::paths::AppPaths;
+use crate::process::Runner;
+use crate::tasks::TaskManager;
+
+pub mod agents;
+pub mod backups;
+pub mod databases;
+pub mod environment;
+pub mod git;
+pub mod overview;
+pub mod projects;
+pub mod toolkit;
+
+#[derive(Clone)]
+pub struct Ctx {
+    pub runner: Arc<dyn Runner>,
+    pub paths: AppPaths,
+    pub tasks: TaskManager,
+}
