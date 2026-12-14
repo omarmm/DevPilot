@@ -39,11 +39,22 @@ describe("DevPilot shell", () => {
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument();
   });
 
-  it("shows sections that are not migrated yet as served by the classic app", async () => {
+  it("shows the migrated Databases page instead of the pending placeholder", async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Databases/ }));
-    expect(await screen.findByText("Moving to the new DevPilot")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Databases" })).toBeInTheDocument();
+    expect(screen.queryByText("Moving to the new DevPilot")).not.toBeInTheDocument();
+    expect((await screen.findAllByText("MySQL Server")).length).toBeGreaterThan(0);
+  });
+
+  it("shows the migrated Projects page instead of the pending placeholder", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Projects/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument();
+    expect(screen.queryByText("Moving to the new DevPilot")).not.toBeInTheDocument();
+    expect((await screen.findAllByText("api-gateway")).length).toBeGreaterThan(0);
   });
 
   it("switches theme from settings", async () => {

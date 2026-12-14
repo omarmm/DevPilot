@@ -39,7 +39,10 @@ pub fn app_info(state: State<'_, AppState>) -> AppInfo {
         home: paths.home().to_string_lossy().into(),
         config_file: paths.config_file().to_string_lossy().into(),
         backup_dir: paths.backup_dir().to_string_lossy().into(),
-        legacy_app_present: paths.home().join(".local/share/devpilot/linux_work_setup.py").is_file(),
+        legacy_app_present: paths
+            .home()
+            .join(".local/share/devpilot/linux_work_setup.py")
+            .is_file(),
     }
 }
 
@@ -59,33 +62,51 @@ pub async fn ui_prefs_set(state: State<'_, AppState>, prefs: Value) -> CoreResul
 }
 
 #[tauri::command]
-pub async fn overview_snapshot(state: State<'_, AppState>) -> CoreResult<usecases::overview::OverviewSnapshot> {
+pub async fn overview_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::overview::OverviewSnapshot> {
     blocking(&state, |ctx| usecases::overview::snapshot(&ctx)).await
 }
 
 #[tauri::command]
-pub async fn environment_snapshot(state: State<'_, AppState>) -> CoreResult<usecases::environment::EnvironmentSnapshot> {
+pub async fn environment_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::environment::EnvironmentSnapshot> {
     blocking(&state, |ctx| usecases::environment::snapshot(&ctx)).await
 }
 
 #[tauri::command]
-pub async fn environment_install(state: State<'_, AppState>, packages: Vec<String>, upgrade: bool) -> CoreResult<TaskId> {
-    blocking(&state, move |ctx| usecases::environment::install(&ctx, &packages, upgrade)).await
+pub async fn environment_install(
+    state: State<'_, AppState>,
+    packages: Vec<String>,
+    upgrade: bool,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::environment::install(&ctx, &packages, upgrade)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn databases_snapshot(state: State<'_, AppState>) -> CoreResult<usecases::databases::DatabaseSnapshot> {
+pub async fn databases_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::databases::DatabaseSnapshot> {
     blocking(&state, |ctx| usecases::databases::snapshot(&ctx)).await
 }
 
 #[tauri::command]
-pub async fn projects_snapshot(state: State<'_, AppState>) -> CoreResult<usecases::projects::ProjectsSnapshot> {
+pub async fn projects_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::projects::ProjectsSnapshot> {
     blocking(&state, |ctx| usecases::projects::snapshot(&ctx)).await
 }
 
 #[tauri::command]
-pub async fn project_details(state: State<'_, AppState>, path: String) -> CoreResult<Option<devpilot_core::adapters::git::RepoStatus>> {
-    blocking(&state, move |ctx| Ok(usecases::projects::details(&ctx, &path))).await
+pub async fn project_details(
+    state: State<'_, AppState>,
+    path: String,
+) -> CoreResult<Option<devpilot_core::adapters::git::RepoStatus>> {
+    blocking(&state, move |ctx| usecases::projects::details(&ctx, &path)).await
 }
 
 #[tauri::command]
@@ -94,17 +115,23 @@ pub async fn git_snapshot(state: State<'_, AppState>) -> CoreResult<usecases::gi
 }
 
 #[tauri::command]
-pub async fn agents_snapshot(state: State<'_, AppState>) -> CoreResult<usecases::agents::AgentsSnapshot> {
+pub async fn agents_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::agents::AgentsSnapshot> {
     blocking(&state, |ctx| Ok(usecases::agents::snapshot(&ctx))).await
 }
 
 #[tauri::command]
-pub async fn toolkit_snapshot(state: State<'_, AppState>) -> CoreResult<usecases::toolkit::ToolkitSnapshot> {
+pub async fn toolkit_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::toolkit::ToolkitSnapshot> {
     blocking(&state, |ctx| Ok(usecases::toolkit::snapshot(&ctx))).await
 }
 
 #[tauri::command]
-pub async fn backups_list(state: State<'_, AppState>) -> CoreResult<Vec<usecases::backups::BackupEntry>> {
+pub async fn backups_list(
+    state: State<'_, AppState>,
+) -> CoreResult<Vec<usecases::backups::BackupEntry>> {
     blocking(&state, |ctx| usecases::backups::list(&ctx)).await
 }
 
@@ -120,12 +147,28 @@ pub fn task_cancel(state: State<'_, AppState>, id: TaskId) -> CoreResult<()> {
 
 /// Open an existing directory or file inside the user's home in the default application.
 #[tauri::command]
-pub fn open_path(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -> CoreResult<()> {
+pub fn open_path(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> CoreResult<()> {
     let target = std::path::Path::new(&path);
-    let target = if target.exists() { target } else { target.parent().ok_or_else(|| CoreError::not_found("Path does not exist."))? };
-    let canonical = target.canonicalize().map_err(|_| CoreError::not_found(format!("{path} does not exist.")))?;
+    let target = if target.exists() {
+        target
+    } else {
+        target
+            .parent()
+            .ok_or_else(|| CoreError::not_found("Path does not exist."))?
+    };
+    let canonical = target
+        .canonicalize()
+        .map_err(|_| CoreError::not_found(format!("{path} does not exist.")))?;
     if !canonical.starts_with(state.ctx.paths.home()) {
-        return Err(CoreError::invalid("Only locations inside your home directory can be opened."));
+        return Err(CoreError::invalid(
+            "Only locations inside your home directory can be opened.",
+        ));
     }
-    app.opener().open_path(canonical.to_string_lossy(), None::<&str>).map_err(|e| CoreError::invalid(e.to_string()))
+    app.opener()
+        .open_path(canonical.to_string_lossy(), None::<&str>)
+        .map_err(|e| CoreError::invalid(e.to_string()))
 }
