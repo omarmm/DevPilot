@@ -12,7 +12,11 @@ use devpilot_core::usecases::{self, Ctx};
 fn main() {
     let section = std::env::args().nth(1).unwrap_or_else(|| "overview".into());
     let paths = AppPaths::from_env().expect("HOME is not set");
-    let ctx = Ctx { runner: Arc::new(SystemRunner::new(paths.extra_bin_dirs())), paths, tasks: TaskManager::new(Arc::new(NullSink)) };
+    let ctx = Ctx {
+        runner: Arc::new(SystemRunner::new(paths.extra_bin_dirs())),
+        paths,
+        tasks: TaskManager::new(Arc::new(NullSink)),
+    };
     let started = Instant::now();
     let value = match section.as_str() {
         "overview" => serde_json::to_value(usecases::overview::snapshot(&ctx)),
@@ -28,6 +32,12 @@ fn main() {
             std::process::exit(2);
         }
     };
-    println!("{}", serde_json::to_string_pretty(&value.expect("serialize")).unwrap());
-    eprintln!("{section}: {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&value.expect("serialize")).unwrap()
+    );
+    eprintln!(
+        "{section}: {:.0} ms",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
 }

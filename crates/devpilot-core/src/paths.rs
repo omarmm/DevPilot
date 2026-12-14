@@ -20,7 +20,9 @@ impl AppPaths {
     }
     /// Uses `$HOME`; DevPilot refuses to run without one.
     pub fn from_env() -> Option<Self> {
-        std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| Self::new(PathBuf::from(h)))
+        std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
+            .map(|h| Self::new(PathBuf::from(h)))
     }
     pub fn home(&self) -> &Path {
         &self.home
@@ -48,10 +50,16 @@ impl AppPaths {
     }
     /// User-level binary directories that GUI sessions frequently miss on PATH.
     pub fn extra_bin_dirs(&self) -> Vec<PathBuf> {
-        [".local/bin", ".opencode/bin", ".claude/bin", ".cargo/bin", ".npm-global/bin"]
-            .iter()
-            .map(|d| self.home.join(d))
-            .collect()
+        [
+            ".local/bin",
+            ".opencode/bin",
+            ".claude/bin",
+            ".cargo/bin",
+            ".npm-global/bin",
+        ]
+        .iter()
+        .map(|d| self.home.join(d))
+        .collect()
     }
     /// Expand a leading `~/`.
     pub fn expand(&self, path: &str) -> PathBuf {

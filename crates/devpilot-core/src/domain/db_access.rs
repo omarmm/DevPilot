@@ -9,15 +9,20 @@ use crate::error::{CoreError, CoreResult};
 static USERNAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_]{1,32}$").unwrap());
 static MYSQL_DB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_]{1,64}$").unwrap());
 static PG_DB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_]{1,63}$").unwrap());
-static REDIS_PATTERN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9:_*.-]{1,128}$").unwrap());
+static REDIS_PATTERN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9:_*.-]{1,128}$").unwrap());
 
 pub fn validate_credentials(username: &str, password: &str) -> CoreResult<()> {
     if !USERNAME.is_match(username) {
-        return Err(CoreError::invalid("Username must contain 1–32 letters, digits, or underscores."));
+        return Err(CoreError::invalid(
+            "Username must contain 1–32 letters, digits, or underscores.",
+        ));
     }
     let len = password.chars().count();
     if !(12..=128).contains(&len) {
-        return Err(CoreError::invalid("Password must be between 12 and 128 characters."));
+        return Err(CoreError::invalid(
+            "Password must be between 12 and 128 characters.",
+        ));
     }
     Ok(())
 }
@@ -32,7 +37,10 @@ fn reject_control(value: &str) -> CoreResult<()> {
 /// MySQL literal that is safe with and without `NO_BACKSLASH_ESCAPES`.
 pub fn mysql_literal(value: &str) -> CoreResult<String> {
     reject_control(value)?;
-    Ok(format!("'{}'", value.replace('\\', "\\\\").replace('\'', "''")))
+    Ok(format!(
+        "'{}'",
+        value.replace('\\', "\\\\").replace('\'', "''")
+    ))
 }
 
 /// Standard SQL literal (PostgreSQL with standard_conforming_strings).
@@ -47,25 +55,38 @@ pub enum MysqlScope<'a> {
     Admin,
 }
 
-pub fn mysql_create_user(username: &str, password: &str, scope: MysqlScope<'_>) -> CoreResult<String> {
+pub fn mysql_create_user(
+    username: &str,
+    password: &str,
+    scope: MysqlScope<'_>,
+) -> CoreResult<String> {
     validate_credentials(username, password)?;
     let account = format!("{}@'127.0.0.1'", mysql_literal(username)?);
     let grant = match scope {
-        MysqlScope::Admin => format!("GRANT ALL PRIVILEGES ON *.* TO {account} WITH GRANT OPTION;\nGRANT CREATE USER ON *.* TO {account} WITH GRANT OPTION;"),
+        MysqlScope::Admin => format!(
+            "GRANT ALL PRIVILEGES ON *.* TO {account} WITH GRANT OPTION;\nGRANT CREATE USER ON *.* TO {account} WITH GRANT OPTION;"
+        ),
         MysqlScope::Database(db) => {
             if !MYSQL_DB.is_match(db) {
-                return Err(CoreError::invalid("Database name must contain 1–64 letters, digits, or underscores."));
+                return Err(CoreError::invalid(
+                    "Database name must contain 1–64 letters, digits, or underscores.",
+                ));
             }
             format!("GRANT ALL PRIVILEGES ON `{db}`.* TO {account};")
         }
     };
-    Ok(format!("CREATE USER {account} IDENTIFIED BY {};\n{grant}\nFLUSH PRIVILEGES;\n", mysql_literal(password)?))
+    Ok(format!(
+        "CREATE USER {account} IDENTIFIED BY {};\n{grant}\nFLUSH PRIVILEGES;\n",
+        mysql_literal(password)?
+    ))
 }
 
 pub fn postgres_create_role(username: &str, password: &str, database: &str) -> CoreResult<String> {
     validate_credentials(username, password)?;
     if !PG_DB.is_match(database) {
-        return Err(CoreError::invalid("Database name must contain 1–63 letters, digits, or underscores."));
+        return Err(CoreError::invalid(
+            "Database name must contain 1–63 letters, digits, or underscores.",
+        ));
     }
     let role = format!("\"{username}\"");
     let db = format!("\"{database}\"");
@@ -84,9 +105,17 @@ pub fn redis_acl_setuser(username: &str, password: &str, key_pattern: &str) -> C
         ));
     }
     let args = [
-        "ACL".to_string(), "SETUSER".into(), username.into(), "reset".into(), "on".into(),
-        format!(">{password}"), format!("~{key_pattern}"), "+@read".into(), "+@write".into(),
-        "+@connection".into(), "+@transaction".into(),
+        "ACL".to_string(),
+        "SETUSER".into(),
+        username.into(),
+        "reset".into(),
+        "on".into(),
+        format!(">{password}"),
+        format!("~{key_pattern}"),
+        "+@read".into(),
+        "+@write".into(),
+        "+@connection".into(),
+        "+@transaction".into(),
     ];
     let mut out = format!("*{}\r\n", args.len());
     for arg in &args {
@@ -96,7 +125,9 @@ pub fn redis_acl_setuser(username: &str, password: &str, key_pattern: &str) -> C
 }
 
 pub fn redis_user_exists(acl_list: &str, username: &str) -> bool {
-    acl_list.lines().any(|l| l == format!("user {username}") || l.starts_with(&format!("user {username} ")))
+    acl_list
+        .lines()
+        .any(|l| l == format!("user {username}") || l.starts_with(&format!("user {username} ")))
 }
 
 /// Error count reported by `redis-cli --pipe` (fixes legacy defect D-1).
@@ -111,7 +142,12 @@ mod tests {
 
     #[test]
     fn mysql_user_is_scoped_to_database() {
-        let sql = mysql_create_user("app_dev", "a-strong-password-123", MysqlScope::Database("sandbox")).unwrap();
+        let sql = mysql_create_user(
+            "app_dev",
+            "a-strong-password-123",
+            MysqlScope::Database("sandbox"),
+        )
+        .unwrap();
         assert!(sql.contains("CREATE USER 'app_dev'@'127.0.0.1'"));
         assert!(sql.contains("GRANT ALL PRIVILEGES ON `sandbox`.*"));
         assert!(!sql.contains("ON *.*"));
@@ -130,7 +166,10 @@ mod tests {
         assert!(!sql.contains("\\'"));
         assert!(mysql_create_user("bad'user", "a-strong-password-123", MysqlScope::Admin).is_err());
         assert!(mysql_create_user("u", "short", MysqlScope::Admin).is_err());
-        assert!(mysql_create_user("u", "a-strong-password-123", MysqlScope::Database("x;drop")).is_err());
+        assert!(
+            mysql_create_user("u", "a-strong-password-123", MysqlScope::Database("x;drop"))
+                .is_err()
+        );
     }
 
     #[test]
@@ -160,7 +199,10 @@ mod tests {
 
     #[test]
     fn redis_pipe_errors_parse_real_output() {
-        assert_eq!(redis_pipe_errors("Last reply received from server.\nerrors: 0, replies: 1"), Some(0));
+        assert_eq!(
+            redis_pipe_errors("Last reply received from server.\nerrors: 0, replies: 1"),
+            Some(0)
+        );
         assert_eq!(redis_pipe_errors("nothing"), None);
     }
 }

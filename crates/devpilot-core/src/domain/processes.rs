@@ -19,7 +19,9 @@ const KNOWN: &[(&str, &str, u16)] = &[
     ("postgres", "PostgreSQL server", 5432),
     ("redis-server", "Redis server", 6379),
 ];
-const IGNORED: &[&str] = &["bash", "sh", "dash", "zsh", "fish", "grep", "tail", "ps", "sudo", "pkexec"];
+const IGNORED: &[&str] = &[
+    "bash", "sh", "dash", "zsh", "fish", "grep", "tail", "ps", "sudo", "pkexec",
+];
 
 fn basename(token: &str) -> &str {
     token.rsplit('/').next().unwrap_or(token)
@@ -28,7 +30,9 @@ fn basename(token: &str) -> &str {
 /// Split a `ps -eo pid=,args=` argument string. `ps` does not quote arguments, so
 /// whitespace splitting matches what the kernel exposes; quotes are stripped.
 fn tokens(args: &str) -> Vec<String> {
-    args.split_whitespace().map(|t| t.trim_matches(|c| c == '"' || c == '\'').to_string()).collect()
+    args.split_whitespace()
+        .map(|t| t.trim_matches(|c| c == '"' || c == '\'').to_string())
+        .collect()
 }
 
 /// Parse `ps -eo pid=,args=` output into server processes.
@@ -36,18 +40,29 @@ pub fn parse_ps(output: &str) -> Vec<UnmanagedProcess> {
     let mut found = Vec::new();
     for line in output.lines() {
         let line = line.trim();
-        let Some((pid, args)) = line.split_once(char::is_whitespace) else { continue };
-        let Ok(pid) = pid.parse::<u32>() else { continue };
+        let Some((pid, args)) = line.split_once(char::is_whitespace) else {
+            continue;
+        };
+        let Ok(pid) = pid.parse::<u32>() else {
+            continue;
+        };
         let tokens = tokens(args);
-        let Some(first) = tokens.first() else { continue };
+        let Some(first) = tokens.first() else {
+            continue;
+        };
         let first_name = basename(first).to_lowercase();
         if IGNORED.contains(&first_name.as_str()) {
             continue;
         }
-        let Some((index, &(_, name, default_port))) = tokens.iter().enumerate().find_map(|(i, t)| {
-            let base = basename(t);
-            KNOWN.iter().find(|(bin, _, _)| *bin == base).map(|k| (i, k))
-        }) else {
+        let Some((index, &(_, name, default_port))) =
+            tokens.iter().enumerate().find_map(|(i, t)| {
+                let base = basename(t);
+                KNOWN
+                    .iter()
+                    .find(|(bin, _, _)| *bin == base)
+                    .map(|k| (i, k))
+            })
+        else {
             continue;
         };
         // Accept the binary itself, or a dynamic loader launching it.
@@ -66,7 +81,9 @@ pub fn parse_ps(output: &str) -> Vec<UnmanagedProcess> {
                 }
             })
         };
-        let port = option("--port").and_then(|p| p.parse().ok()).unwrap_or(default_port);
+        let port = option("--port")
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(default_port);
         found.push(UnmanagedProcess {
             pid,
             name,
@@ -104,6 +121,9 @@ mod tests {
     fn detects_regular_postgres_and_redis_processes() {
         let ps = "10 /usr/lib/postgresql/16/bin/postgres -D /var/lib/postgresql/16/main\n11 redis-server *:6380 --port 6380\n";
         let found = parse_ps(ps);
-        assert_eq!(found.iter().map(|p| p.port).collect::<Vec<_>>(), vec![5432, 6380]);
+        assert_eq!(
+            found.iter().map(|p| p.port).collect::<Vec<_>>(),
+            vec![5432, 6380]
+        );
     }
 }

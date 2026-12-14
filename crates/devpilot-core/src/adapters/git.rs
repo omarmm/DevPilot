@@ -46,13 +46,29 @@ pub fn parse_porcelain(output: &str) -> RepoStatus {
 pub fn repo_status(runner: &dyn Runner, repo: &Path) -> Option<RepoStatus> {
     let dir = repo.to_string_lossy().to_string();
     let out = runner
-        .run(&CommandSpec::new("git").args(["-C", &dir, "status", "--porcelain=v2", "--branch", "--untracked-files=normal"]).c_locale().timeout_secs(8))
+        .run(
+            &CommandSpec::new("git")
+                .args([
+                    "-C",
+                    &dir,
+                    "status",
+                    "--porcelain=v2",
+                    "--branch",
+                    "--untracked-files=normal",
+                ])
+                .c_locale()
+                .timeout_secs(8),
+        )
         .ok()
         .filter(|o| o.success())?;
     let mut status = parse_porcelain(&out.stdout);
     let get = |key: &str| {
         runner
-            .run(&CommandSpec::new("git").args(["-C", &dir, "config", "--get", key]).timeout_secs(5))
+            .run(
+                &CommandSpec::new("git")
+                    .args(["-C", &dir, "config", "--get", key])
+                    .timeout_secs(5),
+            )
             .ok()
             .filter(|o| o.success())
             .map(|o| o.stdout.trim().to_string())

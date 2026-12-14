@@ -32,10 +32,17 @@ pub struct ClaudeMem {
 /// Probe candidate ports on 127.0.0.1 only; a port is healthy only if `/api/health` says so.
 pub fn probe_claude_mem(ports: &[u16]) -> Option<(u16, Option<String>)> {
     ports.iter().find_map(|port| {
-        let (status, body) = local_http::get(*port, "/api/health", std::time::Duration::from_millis(400))?;
+        let (status, body) =
+            local_http::get(*port, "/api/health", std::time::Duration::from_millis(400))?;
         let json: serde_json::Value = serde_json::from_str(&body).ok()?;
-        (status == 200 && json.get("status").and_then(|s| s.as_str()) == Some("ok"))
-            .then(|| (*port, json.get("version").and_then(|v| v.as_str()).map(String::from)))
+        (status == 200 && json.get("status").and_then(|s| s.as_str()) == Some("ok")).then(|| {
+            (
+                *port,
+                json.get("version")
+                    .and_then(|v| v.as_str())
+                    .map(String::from),
+            )
+        })
     })
 }
 
@@ -51,8 +58,14 @@ pub fn snapshot(ctx: &Ctx) -> ToolkitSnapshot {
     let commands: Vec<&str> = catalog::TOOLS.iter().map(|t| t.command).collect();
     let found = binaries::detect_many(ctx.runner.as_ref(), &commands);
     let integrations = integrations::detect(ctx.paths.home());
-    let data_dir = integrations::claude_mem_data_dir(ctx.paths.home(), std::env::var("CLAUDE_MEM_DATA_DIR").ok().as_deref());
-    let worker = probe_claude_mem(&integrations::claude_mem_candidate_ports(&data_dir, std::env::var("CLAUDE_MEM_WORKER_PORT").ok().as_deref()));
+    let data_dir = integrations::claude_mem_data_dir(
+        ctx.paths.home(),
+        std::env::var("CLAUDE_MEM_DATA_DIR").ok().as_deref(),
+    );
+    let worker = probe_claude_mem(&integrations::claude_mem_candidate_ports(
+        &data_dir,
+        std::env::var("CLAUDE_MEM_WORKER_PORT").ok().as_deref(),
+    ));
     let claude_mem = ClaudeMem {
         data_present: data_dir.is_dir(),
         worker_port: worker.as_ref().map(|w| w.0),
@@ -64,19 +77,42 @@ pub fn snapshot(ctx: &Ctx) -> ToolkitSnapshot {
         .iter()
         .zip(found)
         .map(|(tool, binary)| {
-            let configured_in: Vec<&'static str> =
-                integrations.iter().filter(|i| i.tool == tool.id && i.health == Health::Ok).map(|i| i.agent).collect();
+            let configured_in: Vec<&'static str> = integrations
+                .iter()
+                .filter(|i| i.tool == tool.id && i.health == Health::Ok)
+                .map(|i| i.agent)
+                .collect();
             let requires = match &tool.install {
-                catalog::InstallSpec::VendorScript { requires, .. } | catalog::InstallSpec::Argv { requires, .. } | catalog::InstallSpec::Interactive { requires, .. } => *requires,
+                catalog::InstallSpec::VendorScript { requires, .. }
+                | catalog::InstallSpec::Argv { requires, .. }
+                | catalog::InstallSpec::Interactive { requires, .. } => *requires,
             };
             let (health, label) = match tool.id {
-                "ccusage" if binary.path.is_none() && npx_available => (Health::Ok, "Runs on demand via npx".to_string()),
-                "claude-mem" if binary.path.is_none() && (claude_mem.data_present || !configured_in.is_empty()) => (Health::Ok, "Installed (plugin)".to_string()),
+                "ccusage" if binary.path.is_none() && npx_available => {
+                    (Health::Ok, "Runs on demand via npx".to_string())
+                }
+                "claude-mem"
+                    if binary.path.is_none()
+                        && (claude_mem.data_present || !configured_in.is_empty()) =>
+                {
+                    (Health::Ok, "Installed (plugin)".to_string())
+                }
                 _ if binary.path.is_some() => (Health::Ok, "Installed".to_string()),
                 _ => (Health::Missing, "Not installed".to_string()),
             };
-            ToolStatus { installer_available: ctx.runner.which(requires).is_some(), tool: tool.clone(), binary, health, label, configured_in }
+            ToolStatus {
+                installer_available: ctx.runner.which(requires).is_some(),
+                tool: tool.clone(),
+                binary,
+                health,
+                label,
+                configured_in,
+            }
         })
         .collect();
-    ToolkitSnapshot { tools, claude_mem, npx_available }
+    ToolkitSnapshot {
+        tools,
+        claude_mem,
+        npx_available,
+    }
 }

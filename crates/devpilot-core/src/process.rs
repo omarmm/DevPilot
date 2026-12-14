@@ -22,10 +22,28 @@ use crate::error::{CoreError, CoreResult, ErrorCode};
 
 /// Variables passed through from DevPilot's own environment. Everything else is dropped.
 const ENV_ALLOW: &[&str] = &[
-    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LANGUAGE", "DISPLAY",
-    "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
-    "XDG_CACHE_HOME", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS",
-    "SSH_AUTH_SOCK", "SSH_AGENT_PID", "NVM_DIR", "CLAUDE_MEM_DATA_DIR",
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TERM",
+    "LANG",
+    "LANGUAGE",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_TYPE",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "SSH_AUTH_SOCK",
+    "SSH_AGENT_PID",
+    "NVM_DIR",
+    "CLAUDE_MEM_DATA_DIR",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -50,7 +68,10 @@ pub struct CommandSpec {
 
 impl CommandSpec {
     pub fn new(program: impl Into<String>) -> Self {
-        Self { program: program.into(), ..Default::default() }
+        Self {
+            program: program.into(),
+            ..Default::default()
+        }
     }
     pub fn arg(mut self, arg: impl Into<String>) -> Self {
         self.args.push(arg.into());
@@ -131,7 +152,9 @@ impl CommandSpec {
 /// POSIX shell quoting for display purposes.
 pub fn shell_quote(value: &str) -> String {
     if !value.is_empty()
-        && value.chars().all(|c| c.is_ascii_alphanumeric() || "@%+=:,./_-".contains(c))
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "@%+=:,./_-".contains(c))
     {
         value.to_string()
     } else {
@@ -149,10 +172,18 @@ pub struct Output {
 
 impl Output {
     pub fn ok(stdout: impl Into<String>) -> Self {
-        Self { code: Some(0), stdout: stdout.into(), stderr: String::new() }
+        Self {
+            code: Some(0),
+            stdout: stdout.into(),
+            stderr: String::new(),
+        }
     }
     pub fn fail(code: i32, stderr: impl Into<String>) -> Self {
-        Self { code: Some(code), stdout: String::new(), stderr: stderr.into() }
+        Self {
+            code: Some(code),
+            stdout: String::new(),
+            stderr: stderr.into(),
+        }
     }
     pub fn success(&self) -> bool {
         self.code == Some(0)
@@ -170,7 +201,11 @@ impl Output {
             Ok(self)
         } else {
             let code = self.code.map_or("signal".to_string(), |c| c.to_string());
-            Err(CoreError::new(ErrorCode::ExternalTool, format!("{what} failed (exit {code}).")).with_detail(self.combined()))
+            Err(CoreError::new(
+                ErrorCode::ExternalTool,
+                format!("{what} failed (exit {code})."),
+            )
+            .with_detail(self.combined()))
         }
     }
 }
@@ -189,7 +224,12 @@ pub trait Runner: Send + Sync {
         self.stream(spec, &CancelToken::new(), &mut |_, _| {})
     }
     /// Run, delivering each output line to `on_line` as it arrives; honours `cancel`.
-    fn stream(&self, spec: &CommandSpec, cancel: &CancelToken, on_line: LineSink<'_>) -> CoreResult<Output>;
+    fn stream(
+        &self,
+        spec: &CommandSpec,
+        cancel: &CancelToken,
+        on_line: LineSink<'_>,
+    ) -> CoreResult<Output>;
     /// Locate an executable on DevPilot's search path.
     fn which(&self, program: &str) -> Option<PathBuf>;
 }
@@ -249,7 +289,11 @@ impl SystemRunner {
             command.current_dir(dir);
         }
         command
-            .stdin(if spec.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdin(if spec.stdin.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             // Own process group so cancellation can terminate the whole tree.
@@ -258,7 +302,11 @@ impl SystemRunner {
     }
 }
 
-fn pump<R: Read + Send + 'static>(reader: R, stream: Stream, tx: mpsc::Sender<(Stream, String)>) -> thread::JoinHandle<()> {
+fn pump<R: Read + Send + 'static>(
+    reader: R,
+    stream: Stream,
+    tx: mpsc::Sender<(Stream, String)>,
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut reader = BufReader::new(reader);
         let mut buf = Vec::new();
@@ -267,7 +315,10 @@ fn pump<R: Read + Send + 'static>(reader: R, stream: Stream, tx: mpsc::Sender<(S
             match reader.read_until(b'\n', &mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    if tx.send((stream, String::from_utf8_lossy(&buf).into_owned())).is_err() {
+                    if tx
+                        .send((stream, String::from_utf8_lossy(&buf).into_owned()))
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -284,7 +335,12 @@ fn signal_group(pid: u32, signal: i32) {
 }
 
 impl Runner for SystemRunner {
-    fn stream(&self, spec: &CommandSpec, cancel: &CancelToken, on_line: LineSink<'_>) -> CoreResult<Output> {
+    fn stream(
+        &self,
+        spec: &CommandSpec,
+        cancel: &CancelToken,
+        on_line: LineSink<'_>,
+    ) -> CoreResult<Output> {
         let mut child = self.build(spec)?.spawn().map_err(|err| {
             CoreError::from(err).with_hint(format!("Could not start `{}`.", spec.program))
         })?;
@@ -296,8 +352,16 @@ impl Runner for SystemRunner {
         }
         let (tx, rx) = mpsc::channel();
         let readers = [
-            pump(child.stdout.take().expect("piped stdout"), Stream::Stdout, tx.clone()),
-            pump(child.stderr.take().expect("piped stderr"), Stream::Stderr, tx),
+            pump(
+                child.stdout.take().expect("piped stdout"),
+                Stream::Stdout,
+                tx.clone(),
+            ),
+            pump(
+                child.stderr.take().expect("piped stderr"),
+                Stream::Stderr,
+                tx,
+            ),
         ];
         let deadline = spec.timeout.map(|t| Instant::now() + t);
         let (mut stdout, mut stderr) = (String::new(), String::new());
@@ -354,12 +418,21 @@ impl Runner for SystemRunner {
         while let Ok((stream, line)) = rx.try_recv() {
             drain(stream, line, on_line);
         }
-        let output = Output { code: status.code(), stdout, stderr };
+        let output = Output {
+            code: status.code(),
+            stdout,
+            stderr,
+        };
         match stop_reason {
-            Some(ErrorCode::Cancelled) => Err(CoreError::cancelled().with_detail(output.combined())),
-            Some(code) => Err(CoreError::new(code, format!("`{}` did not finish in time.", spec.program))
-                .with_hint("Check that the tool is not waiting for input, then retry.")
-                .with_detail(output.combined())),
+            Some(ErrorCode::Cancelled) => {
+                Err(CoreError::cancelled().with_detail(output.combined()))
+            }
+            Some(code) => Err(CoreError::new(
+                code,
+                format!("`{}` did not finish in time.", spec.program),
+            )
+            .with_hint("Check that the tool is not waiting for input, then retry.")
+            .with_detail(output.combined())),
             None => Ok(output),
         }
     }
@@ -369,13 +442,18 @@ impl Runner for SystemRunner {
             let path = PathBuf::from(program);
             return is_executable(&path).then_some(path);
         }
-        self.search_path().into_iter().map(|dir| dir.join(program)).find(|p| is_executable(p))
+        self.search_path()
+            .into_iter()
+            .map(|dir| dir.join(program))
+            .find(|p| is_executable(p))
     }
 }
 
 fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    path.metadata().map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
+    path.metadata()
+        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
 }
 
 type Matcher = Box<dyn Fn(&CommandSpec) -> bool + Send + Sync>;
@@ -397,13 +475,20 @@ impl FakeRunner {
         let prefix: Vec<String> = prefix.iter().map(|s| s.to_string()).collect();
         self.on_match(move |spec| spec.argv().starts_with(&prefix), result)
     }
-    pub fn on_match(self, matcher: impl Fn(&CommandSpec) -> bool + Send + Sync + 'static, result: CoreResult<Output>) -> Self {
+    pub fn on_match(
+        self,
+        matcher: impl Fn(&CommandSpec) -> bool + Send + Sync + 'static,
+        result: CoreResult<Output>,
+    ) -> Self {
         self.rules.lock().unwrap().push((Box::new(matcher), result));
         self
     }
     /// Declare programs that `which` should find (as `/usr/bin/<name>`).
     pub fn with_programs(self, programs: &[&str]) -> Self {
-        self.available.lock().unwrap().extend(programs.iter().map(|s| s.to_string()));
+        self.available
+            .lock()
+            .unwrap()
+            .extend(programs.iter().map(|s| s.to_string()));
         self
     }
     pub fn calls(&self) -> Vec<CommandSpec> {
@@ -412,7 +497,12 @@ impl FakeRunner {
 }
 
 impl Runner for FakeRunner {
-    fn stream(&self, spec: &CommandSpec, cancel: &CancelToken, on_line: LineSink<'_>) -> CoreResult<Output> {
+    fn stream(
+        &self,
+        spec: &CommandSpec,
+        cancel: &CancelToken,
+        on_line: LineSink<'_>,
+    ) -> CoreResult<Output> {
         self.calls.lock().unwrap().push_back(spec.clone());
         if cancel.is_cancelled() {
             return Err(CoreError::cancelled());
@@ -422,7 +512,12 @@ impl Runner for FakeRunner {
             .iter()
             .find(|(matcher, _)| matcher(spec))
             .map(|(_, result)| result.clone())
-            .unwrap_or_else(|| Err(CoreError::not_found(format!("FakeRunner: no rule for `{}`", spec.display()))));
+            .unwrap_or_else(|| {
+                Err(CoreError::not_found(format!(
+                    "FakeRunner: no rule for `{}`",
+                    spec.display()
+                )))
+            });
         if let Ok(output) = &result {
             for line in output.stdout.lines() {
                 on_line(Stream::Stdout, line);
@@ -435,7 +530,12 @@ impl Runner for FakeRunner {
     }
 
     fn which(&self, program: &str) -> Option<PathBuf> {
-        self.available.lock().unwrap().iter().any(|p| p == program).then(|| PathBuf::from(format!("/usr/bin/{program}")))
+        self.available
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| p == program)
+            .then(|| PathBuf::from(format!("/usr/bin/{program}")))
     }
 }
 
@@ -449,7 +549,11 @@ mod tests {
 
     #[test]
     fn display_masks_secret_arguments_and_quotes() {
-        let spec = CommandSpec::new("mysql").arg("-u").arg("root user").secret_arg("hunter2").admin();
+        let spec = CommandSpec::new("mysql")
+            .arg("-u")
+            .arg("root user")
+            .secret_arg("hunter2")
+            .admin();
         assert_eq!(spec.display(), "pkexec mysql -u 'root user' '••••••'");
         assert_eq!(spec.argv()[0], "pkexec");
         assert!(spec.argv().contains(&"hunter2".to_string()));
@@ -457,13 +561,17 @@ mod tests {
 
     #[test]
     fn arguments_are_never_interpreted_by_a_shell() {
-        let out = runner().run(&CommandSpec::new("printf").args(["%s", "$(echo pwned); `id`"])).unwrap();
+        let out = runner()
+            .run(&CommandSpec::new("printf").args(["%s", "$(echo pwned); `id`"]))
+            .unwrap();
         assert_eq!(out.stdout, "$(echo pwned); `id`");
     }
 
     #[test]
     fn captures_exit_code_stdout_and_stderr() {
-        let out = runner().run(&CommandSpec::new("sh").args(["-c", "echo out; echo err >&2; exit 3"])).unwrap();
+        let out = runner()
+            .run(&CommandSpec::new("sh").args(["-c", "echo out; echo err >&2; exit 3"]))
+            .unwrap();
         assert_eq!(out.code, Some(3));
         assert_eq!(out.stdout, "out\n");
         assert_eq!(out.stderr, "err\n");
@@ -472,7 +580,9 @@ mod tests {
 
     #[test]
     fn stdin_is_delivered() {
-        let out = runner().run(&CommandSpec::new("cat").stdin("secret-on-stdin")).unwrap();
+        let out = runner()
+            .run(&CommandSpec::new("cat").stdin("secret-on-stdin"))
+            .unwrap();
         assert_eq!(out.stdout, "secret-on-stdin");
     }
 
@@ -480,7 +590,9 @@ mod tests {
     fn environment_is_filtered_to_the_allow_list() {
         // SAFETY: test-only; no other thread in this test reads this variable.
         unsafe { std::env::set_var("DEVPILOT_TEST_LEAK", "should-not-pass") };
-        let out = runner().run(&CommandSpec::new("env").env("EXPLICIT", "yes")).unwrap();
+        let out = runner()
+            .run(&CommandSpec::new("env").env("EXPLICIT", "yes"))
+            .unwrap();
         assert!(!out.stdout.contains("DEVPILOT_TEST_LEAK"));
         assert!(out.stdout.contains("EXPLICIT=yes"));
     }
@@ -489,7 +601,11 @@ mod tests {
     fn timeout_kills_the_process_group() {
         let started = Instant::now();
         let err = runner()
-            .run(&CommandSpec::new("sh").args(["-c", "sleep 30 & sleep 30"]).timeout(Duration::from_millis(200)))
+            .run(
+                &CommandSpec::new("sh")
+                    .args(["-c", "sleep 30 & sleep 30"])
+                    .timeout(Duration::from_millis(200)),
+            )
             .unwrap_err();
         assert_eq!(err.code, ErrorCode::Timeout);
         assert!(started.elapsed() < Duration::from_secs(5));
@@ -516,7 +632,9 @@ mod tests {
 
     #[test]
     fn missing_program_is_a_not_found_error_with_hint() {
-        let err = runner().run(&CommandSpec::new("definitely-not-a-devpilot-tool")).unwrap_err();
+        let err = runner()
+            .run(&CommandSpec::new("definitely-not-a-devpilot-tool"))
+            .unwrap_err();
         assert_eq!(err.code, ErrorCode::NotFound);
         assert!(err.hint.is_some());
     }
@@ -524,8 +642,18 @@ mod tests {
     #[test]
     fn fake_runner_matches_prefixes_and_records_calls() {
         let fake = FakeRunner::new().on(&["pkexec", "systemctl", "start"], Ok(Output::ok("")));
-        assert!(fake.run(&CommandSpec::new("systemctl").args(["start", "mysql"]).admin()).is_ok());
-        assert!(fake.run(&CommandSpec::new("systemctl").args(["start", "mysql"])).is_err());
+        assert!(
+            fake.run(
+                &CommandSpec::new("systemctl")
+                    .args(["start", "mysql"])
+                    .admin()
+            )
+            .is_ok()
+        );
+        assert!(
+            fake.run(&CommandSpec::new("systemctl").args(["start", "mysql"]))
+                .is_err()
+        );
         assert_eq!(fake.calls().len(), 2);
     }
 }

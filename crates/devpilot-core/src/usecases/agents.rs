@@ -43,10 +43,17 @@ pub fn snapshot(ctx: &Ctx) -> AgentsSnapshot {
                 (Some(_), None) => "Found, not working",
                 _ => "Not installed",
             },
-            integrations: all_integrations.iter().filter(|i| i.agent == agent.id).cloned().collect(),
+            integrations: all_integrations
+                .iter()
+                .filter(|i| i.agent == agent.id)
+                .cloned()
+                .collect(),
             agent: agent.clone(),
             binary,
         })
         .collect();
-    AgentsSnapshot { agents, curl_available: ctx.runner.which("curl").is_some() }
+    AgentsSnapshot {
+        agents,
+        curl_available: ctx.runner.which("curl").is_some(),
+    }
 }

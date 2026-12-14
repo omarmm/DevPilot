@@ -67,17 +67,24 @@ impl Config {
             let text = std::fs::read_to_string(&file)?;
             let loaded: Value = serde_json::from_str(&text).map_err(|err| {
                 CoreError::invalid(format!("DevPilot configuration is not valid JSON: {err}"))
-                    .with_hint(format!("Fix or move {} — a backup of it exists under Backup & Migration.", file.display()))
+                    .with_hint(format!(
+                        "Fix or move {} — a backup of it exists under Backup & Migration.",
+                        file.display()
+                    ))
             })?;
             let Value::Object(loaded) = loaded else {
-                return Err(CoreError::invalid("DevPilot configuration must be a JSON object."));
+                return Err(CoreError::invalid(
+                    "DevPilot configuration must be a JSON object.",
+                ));
             };
             match loaded.get("schema_version").and_then(Value::as_u64) {
                 Some(1 | 2) | None => {}
                 Some(other) => {
                     return Err(CoreError::new(
                         crate::error::ErrorCode::Unsupported,
-                        format!("Configuration schema {other} is newer than this DevPilot supports."),
+                        format!(
+                            "Configuration schema {other} is newer than this DevPilot supports."
+                        ),
                     )
                     .with_hint("Update DevPilot."));
                 }
@@ -101,7 +108,10 @@ impl Config {
                 obj.entry("workspace_root").or_insert(json!(default_root));
             }
         }
-        Ok(Self { doc, paths: paths.clone() })
+        Ok(Self {
+            doc,
+            paths: paths.clone(),
+        })
     }
 
     pub fn save(&self) -> CoreResult<()> {
@@ -110,12 +120,17 @@ impl Config {
     }
 
     pub fn workspace_root(&self) -> String {
-        self.doc["settings"]["workspace_root"].as_str().unwrap_or_default().to_string()
+        self.doc["settings"]["workspace_root"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
     }
 
     pub fn set_workspace_root(&mut self, root: &str) -> CoreResult<()> {
         if !std::path::Path::new(root).is_absolute() {
-            return Err(CoreError::invalid("The workspace root must be an absolute path."));
+            return Err(CoreError::invalid(
+                "The workspace root must be an absolute path.",
+            ));
         }
         self.doc["settings"]["workspace_root"] = json!(root);
         Ok(())
@@ -126,7 +141,12 @@ impl Config {
         self.doc
             .get("workspace_roots")
             .and_then(Value::as_array)
-            .map(|items| items.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -139,7 +159,8 @@ impl Config {
     }
 
     pub fn set_git_profiles(&mut self, profiles: &[GitProfile]) -> CoreResult<()> {
-        self.doc.insert("git_profiles".into(), serde_json::to_value(profiles)?);
+        self.doc
+            .insert("git_profiles".into(), serde_json::to_value(profiles)?);
         Ok(())
     }
 
@@ -148,7 +169,8 @@ impl Config {
     }
 
     pub fn set_workspaces(&mut self, workspaces: &[Workspace]) -> CoreResult<()> {
-        self.doc.insert("workspaces".into(), serde_json::to_value(workspaces)?);
+        self.doc
+            .insert("workspaces".into(), serde_json::to_value(workspaces)?);
         Ok(())
     }
 
@@ -184,7 +206,12 @@ impl Config {
         self.doc
             .get(key)
             .and_then(Value::as_array)
-            .map(|items| items.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| serde_json::from_value(v.clone()).ok())
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -207,7 +234,10 @@ mod tests {
     fn defaults_when_missing() {
         let (_d, paths) = paths();
         let cfg = Config::load(&paths).unwrap();
-        assert_eq!(cfg.workspace_root(), paths.home().join("Projects").to_string_lossy());
+        assert_eq!(
+            cfg.workspace_root(),
+            paths.home().join("Projects").to_string_lossy()
+        );
         assert!(cfg.git_profiles().is_empty());
     }
 
@@ -224,7 +254,10 @@ mod tests {
         assert_eq!(saved["future"]["x"], 1);
         assert_eq!(saved["settings"]["legacy_flag"], true);
         assert_eq!(saved["ui"]["theme"], "dark");
-        assert_eq!(saved["schema_version"], 2, "must stay readable by the legacy app");
+        assert_eq!(
+            saved["schema_version"], 2,
+            "must stay readable by the legacy app"
+        );
     }
 
     #[test]
@@ -250,7 +283,11 @@ mod tests {
         let cfg = Config::load(&paths).unwrap();
         assert_eq!(cfg.git_profiles().len(), 1);
         assert_eq!(cfg.workspaces()[0].git_profile_id.as_deref(), Some("p1"));
-        assert_eq!(cfg.raw()["git_profiles"].as_array().unwrap().len(), 2, "unparseable entry is preserved");
+        assert_eq!(
+            cfg.raw()["git_profiles"].as_array().unwrap().len(),
+            2,
+            "unparseable entry is preserved"
+        );
     }
 
     #[test]
@@ -266,7 +303,10 @@ mod tests {
         let mut cfg = Config::load(&paths).unwrap();
         cfg.set_ui(json!({"theme": "dark"})).unwrap();
         cfg.set_ui(json!({"lastSection": "environment"})).unwrap();
-        assert_eq!(cfg.ui(), json!({"theme": "dark", "lastSection": "environment"}));
+        assert_eq!(
+            cfg.ui(),
+            json!({"theme": "dark", "lastSection": "environment"})
+        );
         cfg.set_ui(json!({"theme": null})).unwrap();
         assert_eq!(cfg.ui(), json!({"lastSection": "environment"}));
         assert!(cfg.set_ui(json!("dark")).is_err());

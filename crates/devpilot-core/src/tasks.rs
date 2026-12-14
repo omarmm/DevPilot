@@ -133,14 +133,19 @@ pub struct TaskContext {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
 }
 
 impl Inner {
     fn update(&self, id: TaskId, lines: Vec<String>, change: impl FnOnce(&mut TaskSnapshot)) {
         let update = {
             let mut state = self.state.lock().unwrap();
-            let Some(record) = state.records.iter_mut().find(|r| r.snapshot.id == id) else { return };
+            let Some(record) = state.records.iter_mut().find(|r| r.snapshot.id == id) else {
+                return;
+            };
             change(&mut record.snapshot);
             for line in &lines {
                 if record.snapshot.log.len() == LOG_LINES {
@@ -148,7 +153,10 @@ impl Inner {
                 }
                 record.snapshot.log.push_back(line.clone());
             }
-            TaskUpdate { task: record.snapshot.header(), lines }
+            TaskUpdate {
+                task: record.snapshot.header(),
+                lines,
+            }
         };
         self.sink.emit(&update);
     }
@@ -165,7 +173,11 @@ impl TaskContext {
         self.cancel.is_cancelled()
     }
     pub fn check_cancelled(&self) -> CoreResult<()> {
-        if self.cancel.is_cancelled() { Err(CoreError::cancelled()) } else { Ok(()) }
+        if self.cancel.is_cancelled() {
+            Err(CoreError::cancelled())
+        } else {
+            Ok(())
+        }
     }
     /// Append a (redacted) output line.
     pub fn line(&self, text: &str) {
@@ -193,7 +205,13 @@ impl TaskManager {
     }
 
     /// Start `job` in the background. Fails with `Conflict` if `resource` is held.
-    pub fn spawn<F>(&self, title: impl Into<String>, kind: impl Into<String>, resource: Option<String>, job: F) -> CoreResult<TaskId>
+    pub fn spawn<F>(
+        &self,
+        title: impl Into<String>,
+        kind: impl Into<String>,
+        resource: Option<String>,
+        job: F,
+    ) -> CoreResult<TaskId>
     where
         F: FnOnce(&TaskContext) -> CoreResult<Value> + Send + 'static,
     {
@@ -220,31 +238,55 @@ impl TaskManager {
                     let running = state
                         .records
                         .iter()
-                        .find(|r| r.snapshot.status == TaskStatus::Running && r.snapshot.resource.as_ref() == Some(key))
+                        .find(|r| {
+                            r.snapshot.status == TaskStatus::Running
+                                && r.snapshot.resource.as_ref() == Some(key)
+                        })
                         .map(|r| r.snapshot.title.clone())
                         .unwrap_or_default();
-                    return Err(CoreError::conflict(format!("Another operation is already running: {running}"))
-                        .with_hint("Wait for it to finish or cancel it from Activity."));
+                    return Err(CoreError::conflict(format!(
+                        "Another operation is already running: {running}"
+                    ))
+                    .with_hint("Wait for it to finish or cancel it from Activity."));
                 }
             }
             if state.records.len() >= HISTORY {
-                if let Some(pos) = state.records.iter().position(|r| r.snapshot.status != TaskStatus::Running) {
+                if let Some(pos) = state
+                    .records
+                    .iter()
+                    .position(|r| r.snapshot.status != TaskStatus::Running)
+                {
                     state.records.remove(pos);
                 }
             }
             let header = snapshot.header();
-            state.records.push_back(Record { snapshot, cancel: cancel.clone() });
+            state.records.push_back(Record {
+                snapshot,
+                cancel: cancel.clone(),
+            });
             header
         };
-        self.inner.sink.emit(&TaskUpdate { task: header, lines: vec![] });
+        self.inner.sink.emit(&TaskUpdate {
+            task: header,
+            lines: vec![],
+        });
 
         let inner = Arc::clone(&self.inner);
         thread::Builder::new()
             .name(format!("devpilot-task-{id}"))
             .spawn(move || {
-                let ctx = TaskContext { id, cancel, inner: Arc::clone(&inner) };
+                let ctx = TaskContext {
+                    id,
+                    cancel,
+                    inner: Arc::clone(&inner),
+                };
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&ctx)))
-                    .unwrap_or_else(|_| Err(CoreError::new(ErrorCode::Io, "The operation stopped unexpectedly (internal error).")));
+                    .unwrap_or_else(|_| {
+                        Err(CoreError::new(
+                            ErrorCode::Io,
+                            "The operation stopped unexpectedly (internal error).",
+                        ))
+                    });
                 inner.update(id, vec![], |s| {
                     s.finished_ms = Some(now_ms());
                     match outcome {
@@ -287,12 +329,21 @@ impl TaskManager {
 
     pub fn list(&self) -> Vec<TaskSnapshot> {
         let state = self.inner.state.lock().unwrap();
-        state.records.iter().rev().map(|r| r.snapshot.clone()).collect()
+        state
+            .records
+            .iter()
+            .rev()
+            .map(|r| r.snapshot.clone())
+            .collect()
     }
 
     pub fn get(&self, id: TaskId) -> Option<TaskSnapshot> {
         let state = self.inner.state.lock().unwrap();
-        state.records.iter().find(|r| r.snapshot.id == id).map(|r| r.snapshot.clone())
+        state
+            .records
+            .iter()
+            .find(|r| r.snapshot.id == id)
+            .map(|r| r.snapshot.clone())
     }
 
     /// Block until the task finishes (tests and CLI use).
@@ -301,7 +352,9 @@ impl TaskManager {
         loop {
             match state.records.iter().find(|r| r.snapshot.id == id) {
                 None => return None,
-                Some(r) if r.snapshot.status != TaskStatus::Running => return Some(r.snapshot.clone()),
+                Some(r) if r.snapshot.status != TaskStatus::Running => {
+                    return Some(r.snapshot.clone());
+                }
                 Some(_) => state = self.inner.finished.wait(state).unwrap(),
             }
         }
@@ -335,9 +388,17 @@ mod tests {
         let done = tasks.wait(id).unwrap();
         assert_eq!(done.status, TaskStatus::Succeeded);
         assert_eq!(done.result.unwrap()["ok"], true);
-        assert_eq!(done.log.back().unwrap(), "password=••••••", "lines are redacted");
+        assert_eq!(
+            done.log.back().unwrap(),
+            "password=••••••",
+            "lines are redacted"
+        );
         let updates = sink.0.lock().unwrap();
-        assert!(updates.iter().any(|u| u.task.message.as_deref() == Some("halfway")));
+        assert!(
+            updates
+                .iter()
+                .any(|u| u.task.message.as_deref() == Some("halfway"))
+        );
         assert_eq!(updates.last().unwrap().task.status, TaskStatus::Succeeded);
     }
 
@@ -351,12 +412,16 @@ mod tests {
                 Ok(Value::Null)
             })
             .unwrap();
-        let err = tasks.spawn("APT 2", "apt", Some("apt".into()), |_| Ok(Value::Null)).unwrap_err();
+        let err = tasks
+            .spawn("APT 2", "apt", Some("apt".into()), |_| Ok(Value::Null))
+            .unwrap_err();
         assert_eq!(err.code, ErrorCode::Conflict);
         assert!(err.message.contains("APT 1"));
         release.send(()).unwrap();
         tasks.wait(first);
-        let second = tasks.spawn("APT 2", "apt", Some("apt".into()), |_| Ok(Value::Null)).unwrap();
+        let second = tasks
+            .spawn("APT 2", "apt", Some("apt".into()), |_| Ok(Value::Null))
+            .unwrap();
         assert_eq!(tasks.wait(second).unwrap().status, TaskStatus::Succeeded);
     }
 
@@ -364,14 +429,18 @@ mod tests {
     fn cancellation_and_failures_are_distinguished() {
         let tasks = TaskManager::new(Arc::new(NullSink));
         let id = tasks
-            .spawn("Loop", "test", None, |ctx| loop {
-                ctx.check_cancelled()?;
-                thread::sleep(Duration::from_millis(5));
+            .spawn("Loop", "test", None, |ctx| {
+                loop {
+                    ctx.check_cancelled()?;
+                    thread::sleep(Duration::from_millis(5));
+                }
             })
             .unwrap();
         tasks.cancel(id).unwrap();
         assert_eq!(tasks.wait(id).unwrap().status, TaskStatus::Cancelled);
-        let failed = tasks.spawn("Fail", "test", None, |_| Err(CoreError::invalid("nope"))).unwrap();
+        let failed = tasks
+            .spawn("Fail", "test", None, |_| Err(CoreError::invalid("nope")))
+            .unwrap();
         let snap = tasks.wait(failed).unwrap();
         assert_eq!(snap.status, TaskStatus::Failed);
         assert_eq!(snap.error.unwrap().message, "nope");
@@ -380,9 +449,15 @@ mod tests {
     #[test]
     fn panics_become_failed_tasks_and_release_locks() {
         let tasks = TaskManager::new(Arc::new(NullSink));
-        let id = tasks.spawn("Boom", "test", Some("r".into()), |_| panic!("boom")).unwrap();
+        let id = tasks
+            .spawn("Boom", "test", Some("r".into()), |_| panic!("boom"))
+            .unwrap();
         assert_eq!(tasks.wait(id).unwrap().status, TaskStatus::Failed);
-        assert!(tasks.spawn("Again", "test", Some("r".into()), |_| Ok(Value::Null)).is_ok());
+        assert!(
+            tasks
+                .spawn("Again", "test", Some("r".into()), |_| Ok(Value::Null))
+                .is_ok()
+        );
     }
 
     #[test]

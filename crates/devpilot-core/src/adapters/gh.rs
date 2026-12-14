@@ -14,10 +14,18 @@ pub struct AuthStatus {
 }
 
 pub fn parse_status(output: &str, host: &str, username: &str, exit_ok: bool) -> AuthStatus {
-    let needle = format!("logged in to {} account {}", host.to_lowercase(), username.to_lowercase());
+    let needle = format!(
+        "logged in to {} account {}",
+        host.to_lowercase(),
+        username.to_lowercase()
+    );
     let lower = output.to_lowercase();
     let found = lower.lines().enumerate().find(|(_, line)| {
-        line.contains(&needle) && line[line.find(&needle).unwrap() + needle.len()..].chars().next().is_none_or(|c| c.is_whitespace())
+        line.contains(&needle)
+            && line[line.find(&needle).unwrap() + needle.len()..]
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_whitespace())
     });
     match found {
         Some((index, _)) => {
@@ -28,23 +36,54 @@ pub fn parse_status(output: &str, host: &str, username: &str, exit_ok: bool) -> 
                 .take_while(|l| !l.contains("logged in to"))
                 .any(|l| l.contains("active account: true"));
             if active {
-                AuthStatus { health: Health::Ok, label: "Authenticated".into(), detail: format!("GitHub account {username} is active in GitHub CLI.") }
+                AuthStatus {
+                    health: Health::Ok,
+                    label: "Authenticated".into(),
+                    detail: format!("GitHub account {username} is active in GitHub CLI."),
+                }
             } else {
-                AuthStatus { health: Health::Attention, label: "Signed in, inactive".into(), detail: format!("{username} is saved in GitHub CLI but another account is active.") }
+                AuthStatus {
+                    health: Health::Attention,
+                    label: "Signed in, inactive".into(),
+                    detail: format!(
+                        "{username} is saved in GitHub CLI but another account is active."
+                    ),
+                }
             }
         }
-        None if exit_ok => AuthStatus { health: Health::Missing, label: "Not signed in".into(), detail: format!("No GitHub CLI login for {username} on {host}.") },
-        None => AuthStatus { health: Health::Missing, label: "Not signed in".into(), detail: format!("GitHub CLI has no usable login for {username} on {host}.") },
+        None if exit_ok => AuthStatus {
+            health: Health::Missing,
+            label: "Not signed in".into(),
+            detail: format!("No GitHub CLI login for {username} on {host}."),
+        },
+        None => AuthStatus {
+            health: Health::Missing,
+            label: "Not signed in".into(),
+            detail: format!("GitHub CLI has no usable login for {username} on {host}."),
+        },
     }
 }
 
 pub fn status(runner: &dyn Runner, host: &str, username: &str) -> AuthStatus {
     if runner.which("gh").is_none() {
-        return AuthStatus { health: Health::Unknown, label: "GitHub CLI missing".into(), detail: "Install GitHub CLI (gh) to sign in over HTTPS.".into() };
+        return AuthStatus {
+            health: Health::Unknown,
+            label: "GitHub CLI missing".into(),
+            detail: "Install GitHub CLI (gh) to sign in over HTTPS.".into(),
+        };
     }
-    match runner.run(&CommandSpec::new("gh").args(["auth", "status", "--hostname", host]).c_locale().timeout_secs(10)) {
+    match runner.run(
+        &CommandSpec::new("gh")
+            .args(["auth", "status", "--hostname", host])
+            .c_locale()
+            .timeout_secs(10),
+    ) {
         Ok(out) => parse_status(&out.combined(), host, username, out.success()),
-        Err(err) => AuthStatus { health: Health::Unknown, label: "Unknown".into(), detail: err.message },
+        Err(err) => AuthStatus {
+            health: Health::Unknown,
+            label: "Unknown".into(),
+            detail: err.message,
+        },
     }
 }
 
@@ -56,8 +95,18 @@ mod tests {
 
     #[test]
     fn distinguishes_active_inactive_and_missing_accounts() {
-        assert_eq!(parse_status(OUT, "github.com", "me", true).health, Health::Ok);
-        assert_eq!(parse_status(OUT, "github.com", "work-dev", true).health, Health::Attention);
-        assert_eq!(parse_status(OUT, "github.com", "work", true).health, Health::Missing, "prefix must not match");
+        assert_eq!(
+            parse_status(OUT, "github.com", "me", true).health,
+            Health::Ok
+        );
+        assert_eq!(
+            parse_status(OUT, "github.com", "work-dev", true).health,
+            Health::Attention
+        );
+        assert_eq!(
+            parse_status(OUT, "github.com", "work", true).health,
+            Health::Missing,
+            "prefix must not match"
+        );
     }
 }

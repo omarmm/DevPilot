@@ -9,12 +9,21 @@ use crate::error::{CoreError, CoreResult};
 
 /// Write via a temporary sibling + fsync + rename, then apply `mode`.
 pub fn atomic_write(path: &Path, content: &[u8], mode: u32) -> CoreResult<()> {
-    let parent = path.parent().ok_or_else(|| CoreError::invalid("Path has no parent directory."))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| CoreError::invalid("Path has no parent directory."))?;
     fs::create_dir_all(parent)?;
-    let file_name = path.file_name().ok_or_else(|| CoreError::invalid("Path has no file name."))?;
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| CoreError::invalid("Path has no file name."))?;
     let tmp = parent.join(format!(".{}.devpilot-tmp", file_name.to_string_lossy()));
     {
-        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(mode).open(&tmp)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(mode)
+            .open(&tmp)?;
         file.write_all(content)?;
         file.sync_all()?;
     }
@@ -26,20 +35,36 @@ pub fn atomic_write(path: &Path, content: &[u8], mode: u32) -> CoreResult<()> {
 /// Replace the text between `begin` and `end` markers (inclusive) with `block`,
 /// or append `block` when no markers exist. Refuses to touch a file that contains
 /// only one of the markers, or markers in the wrong order.
-pub fn replace_managed_block(existing: &str, begin: &str, end: &str, block: &str) -> CoreResult<String> {
+pub fn replace_managed_block(
+    existing: &str,
+    begin: &str,
+    end: &str,
+    block: &str,
+) -> CoreResult<String> {
     let has_begin = existing.contains(begin);
     let has_end = existing.contains(end);
     if has_begin != has_end {
-        return Err(CoreError::conflict("Only one DevPilot managed marker exists in this file. It was left unchanged.")
-            .with_hint("Remove the stray marker line or restore the file from a DevPilot backup."));
+        return Err(CoreError::conflict(
+            "Only one DevPilot managed marker exists in this file. It was left unchanged.",
+        )
+        .with_hint("Remove the stray marker line or restore the file from a DevPilot backup."));
     }
     if has_begin {
         let start = existing.find(begin).unwrap_or_default();
         let finish = existing[start..]
             .find(end)
             .map(|offset| start + offset + end.len())
-            .ok_or_else(|| CoreError::conflict("DevPilot managed markers are out of order. The file was left unchanged."))?;
-        Ok(format!("{}{}{}", &existing[..start], block, &existing[finish..]))
+            .ok_or_else(|| {
+                CoreError::conflict(
+                    "DevPilot managed markers are out of order. The file was left unchanged.",
+                )
+            })?;
+        Ok(format!(
+            "{}{}{}",
+            &existing[..start],
+            block,
+            &existing[finish..]
+        ))
     } else if existing.trim().is_empty() {
         Ok(format!("{block}\n"))
     } else {
@@ -65,7 +90,8 @@ mod tests {
 
     #[test]
     fn appends_block_preserving_existing_content() {
-        let out = replace_managed_block("[user]\n\tname = x\n", B, E, &format!("{B}\nnew\n{E}")).unwrap();
+        let out =
+            replace_managed_block("[user]\n\tname = x\n", B, E, &format!("{B}\nnew\n{E}")).unwrap();
         assert_eq!(out, format!("[user]\n\tname = x\n\n{B}\nnew\n{E}\n"));
     }
 
@@ -88,7 +114,10 @@ mod tests {
         let path = dir.path().join("nested/config");
         atomic_write(&path, b"data", 0o600).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "data");
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
     }
 }

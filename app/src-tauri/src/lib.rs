@@ -31,7 +31,9 @@ pub struct AppState {
 fn refuse_root() {
     // SAFETY: geteuid has no preconditions.
     if unsafe { libc::geteuid() } == 0 {
-        eprintln!("DevPilot must run as your regular user, not as root. It asks for administrator rights only for specific actions.");
+        eprintln!(
+            "DevPilot must run as your regular user, not as root. It asks for administrator rights only for specific actions."
+        );
         std::process::exit(1);
     }
 }
@@ -49,7 +51,13 @@ pub fn run() {
         .setup(move |app| {
             let runner = Arc::new(SystemRunner::new(paths.extra_bin_dirs()));
             let tasks = TaskManager::new(Arc::new(TauriSink(app.handle().clone())));
-            app.manage(AppState { ctx: Ctx { runner, paths: paths.clone(), tasks } });
+            app.manage(AppState {
+                ctx: Ctx {
+                    runner,
+                    paths: paths.clone(),
+                    tasks,
+                },
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

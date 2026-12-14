@@ -19,22 +19,40 @@ pub struct UnitState {
 pub fn parse_show(output: &str, units: &[&str]) -> BTreeMap<String, UnitState> {
     let mut out = BTreeMap::new();
     for (block, unit) in output.split("\n\n").zip(units) {
-        let field = |name: &str| block.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).unwrap_or_default().to_string();
+        let field = |name: &str| {
+            block
+                .lines()
+                .find_map(|l| l.strip_prefix(&format!("{name}=")))
+                .unwrap_or_default()
+                .to_string()
+        };
         out.insert(
             unit.to_string(),
-            UnitState { loaded: field("LoadState") == "loaded", active: field("ActiveState"), enabled: field("UnitFileState") },
+            UnitState {
+                loaded: field("LoadState") == "loaded",
+                active: field("ActiveState"),
+                enabled: field("UnitFileState"),
+            },
         );
     }
     out
 }
 
-pub fn status(runner: &dyn Runner, units: &[&str]) -> CoreResult<Option<BTreeMap<String, UnitState>>> {
+pub fn status(
+    runner: &dyn Runner,
+    units: &[&str],
+) -> CoreResult<Option<BTreeMap<String, UnitState>>> {
     if runner.which("systemctl").is_none() {
         return Ok(None);
     }
     let names: Vec<String> = units.iter().map(|u| format!("{u}.service")).collect();
     let out = runner.run(
-        &CommandSpec::new("systemctl").arg("show").args(names).arg("--property=Id,LoadState,ActiveState,UnitFileState").c_locale().timeout_secs(10),
+        &CommandSpec::new("systemctl")
+            .arg("show")
+            .args(names)
+            .arg("--property=Id,LoadState,ActiveState,UnitFileState")
+            .c_locale()
+            .timeout_secs(10),
     )?;
     Ok(Some(parse_show(&out.stdout, units)))
 }
@@ -71,7 +89,11 @@ impl ServiceAction {
 }
 
 pub fn action_command(action: ServiceAction, unit: &str) -> CommandSpec {
-    CommandSpec::new("systemctl").arg(action.verb()).arg(unit).admin().timeout_secs(120)
+    CommandSpec::new("systemctl")
+        .arg(action.verb())
+        .arg(unit)
+        .admin()
+        .timeout_secs(120)
 }
 
 #[cfg(test)]
@@ -82,12 +104,22 @@ mod tests {
     fn parses_blocks_in_unit_order() {
         let out = "Id=mysql.service\nLoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\nId=redis-server.service\nLoadState=not-found\nActiveState=inactive\nUnitFileState=\n";
         let map = parse_show(out, &["mysql", "redis-server"]);
-        assert_eq!(map["mysql"], UnitState { loaded: true, active: "active".into(), enabled: "enabled".into() });
+        assert_eq!(
+            map["mysql"],
+            UnitState {
+                loaded: true,
+                active: "active".into(),
+                enabled: "enabled".into()
+            }
+        );
         assert!(!map["redis-server"].loaded);
     }
 
     #[test]
     fn action_is_enumerated_and_privileged() {
-        assert_eq!(action_command(ServiceAction::Restart, "mysql").argv(), vec!["pkexec", "systemctl", "restart", "mysql"]);
+        assert_eq!(
+            action_command(ServiceAction::Restart, "mysql").argv(),
+            vec!["pkexec", "systemctl", "restart", "mysql"]
+        );
     }
 }

@@ -44,9 +44,15 @@ mod tests {
     #[test]
     fn masks_common_secret_shapes() {
         let cases = [
-            ("remote: https://user:pa55@github.com/o/r", "https://••••••@github.com/o/r"),
+            (
+                "remote: https://user:pa55@github.com/o/r",
+                "https://••••••@github.com/o/r",
+            ),
             ("Authorization: Bearer abc.def.ghi", "Authorization: ••••••"),
-            ("export OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx", "OPENAI_API_KEY=••••••"),
+            (
+                "export OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx",
+                "OPENAI_API_KEY=••••••",
+            ),
             ("token ghp_abcdefghijklmnopqrstuvwxyz0123", "••••••"),
             (r#"password: "hunter2 with spaces""#, "password: ••••••"),
         ];

@@ -18,7 +18,13 @@ pub fn get(port: u16, path: &str, timeout: Duration) -> Option<(u16, String)> {
     stream.take(64 * 1024).read_to_end(&mut buf).ok()?;
     let text = String::from_utf8_lossy(&buf);
     let (head, body) = text.split_once("\r\n\r\n")?;
-    let status = head.lines().next()?.split_whitespace().nth(1)?.parse().ok()?;
+    let status = head
+        .lines()
+        .next()?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()?;
     Some((status, body.to_string()))
 }
 
@@ -36,7 +42,10 @@ mod tests {
             let (mut s, _) = listener.accept().unwrap();
             let mut req = [0u8; 512];
             let _ = s.read(&mut req);
-            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"status\":\"ok\"}").unwrap();
+            s.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"status\":\"ok\"}",
+            )
+            .unwrap();
         });
         let (status, body) = get(port, "/api/health", Duration::from_secs(2)).unwrap();
         assert_eq!(status, 200);
@@ -46,7 +55,11 @@ mod tests {
     #[test]
     fn rejects_request_smuggling_and_closed_ports() {
         assert!(get(1, "/x\r\nHost: evil", Duration::from_millis(100)).is_none());
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port(); // dropped → closed
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port(); // dropped → closed
         assert!(get(port, "/api/health", Duration::from_millis(200)).is_none());
     }
 }
