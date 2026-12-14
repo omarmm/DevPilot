@@ -110,49 +110,159 @@ class Backup:
 
 MIGRATION_FORMAT="devpilot-workstation"
 MIGRATION_VERSION=1
-MIGRATION_FILES=[".config/linux-work-setup/config.json",".gitconfig",".ssh/config",".config/opencode/opencode.json",".claude/settings.json",".codex/config.toml",".config/rtk/config.toml"]
+MIGRATION_CONFIG=".config/linux-work-setup/config.json"
+MIGRATION_PROFILE_DIR=".config/linux-work-setup/git-profiles"
+MIGRATION_FILES=[MIGRATION_CONFIG,".gitconfig",".ssh/config",".config/opencode/opencode.json",".claude/settings.json",".codex/config.toml",".config/rtk/config.toml"]
 MIGRATION_SKIP_DIRS={"node_modules","vendor",".venv","venv","__pycache__",".pytest_cache",".mypy_cache",".ruff_cache","dist","build","coverage",".next",".nuxt"}
-MIGRATION_SKIP_NAMES={".env",".env.local",".env.production",".env.development","id_rsa","id_ed25519","id_ecdsa","id_dsa","credentials","credentials.json"}
+MIGRATION_SKIP_NAMES={".env",".env.local",".env.production",".env.development","id_rsa","id_ed25519","id_ecdsa","id_dsa","credentials","credentials.json",".git-credentials",".netrc",".pgpass"}
 MIGRATION_SKIP_SUFFIXES={".pem",".key",".p12",".pfx",".sqlite-wal",".sqlite-shm"}
+MIGRATION_ENV_TEMPLATES={".env.example",".env.sample",".env.template",".env.dist"}
+MIGRATION_REDACTED="<redacted by DevPilot>"
+MIGRATION_MAX_ENTRIES=500_000
+MIGRATION_MAX_BYTES=20*1024**3
+_SENSITIVE_WORDS=("token","secret","password","passwd","apikey","accesskey","authorization","credential","privatekey","bearer")
+
+
+def _is_sensitive_key(key):
+    normalized=re.sub(r"[^a-z0-9]","",str(key).lower())
+    return any(word in normalized for word in _SENSITIVE_WORDS)
+
+
+def _replace_home_in_text(text, old_home, new_home):
+    """Replace a home-directory prefix only where it is a whole path component."""
+    if not old_home or old_home==new_home:return text
+    return re.sub(re.escape(old_home)+r"(?=/|$|[\s\"'`;:,)\]}])",lambda _m:new_home,text)
 
 
 def _rewrite_home_paths(value, old_home, new_home):
-    if isinstance(value,str):return value.replace(old_home,new_home)
+    if isinstance(value,str):return _replace_home_in_text(value,old_home,new_home)
     if isinstance(value,list):return [_rewrite_home_paths(item,old_home,new_home) for item in value]
     if isinstance(value,dict):return {key:_rewrite_home_paths(item,old_home,new_home) for key,item in value.items()}
     return value
 
+
 def _redact_migration_secrets(value):
-    sensitive=("token","secret","password","apikey","api_key","accesskey","access_key","authorization","credential")
+    """Replace secret-like JSON values with a placeholder (keys are kept so import can merge)."""
     if isinstance(value,dict):
-        return {key:_redact_migration_secrets(item) for key,item in value.items() if not any(word in str(key).lower().replace("-","").replace("_","") for word in sensitive)}
+        return {key:(MIGRATION_REDACTED if _is_sensitive_key(key) and not isinstance(item,(dict,list)) and item not in (None,"")
+                     else _redact_migration_secrets(item)) for key,item in value.items()}
     if isinstance(value,list):return [_redact_migration_secrets(item) for item in value]
     return value
+
+
+def _merge_preserving_secrets(incoming, existing):
+    """Merge restored JSON over destination JSON without writing placeholders over real secrets."""
+    if isinstance(incoming,dict):
+        existing=existing if isinstance(existing,dict) else {}
+        merged={}
+        for key,item in incoming.items():
+            if item==MIGRATION_REDACTED:
+                if key in existing and existing[key]!=MIGRATION_REDACTED:merged[key]=existing[key]
+                continue
+            merged[key]=_merge_preserving_secrets(item,existing.get(key))
+        for key,item in existing.items():
+            if key not in merged and key not in incoming and _is_sensitive_key(key):merged[key]=item
+        return merged
+    if isinstance(incoming,list):return [_merge_preserving_secrets(item,None) for item in incoming]
+    return incoming
+
+
+_TOML_ASSIGNMENT=re.compile(r"^(\s*)([A-Za-z0-9_.\"'-]+)(\s*=\s*)(.*)$")
+_TOML_TABLE=re.compile(r"^\s*\[\[?([^\]]+)\]\]?\s*(#.*)?$")
+
+
+def _redact_toml_secrets(text):
+    """Line-based TOML redaction for keys whose names look secret (handles single-line values)."""
+    lines=[]
+    for line in text.splitlines():
+        match=_TOML_ASSIGNMENT.match(line)
+        if match and _is_sensitive_key(match.group(2).strip("\"'")):
+            line=f'{match.group(1)}{match.group(2)}{match.group(3)}"{MIGRATION_REDACTED}"'
+        lines.append(line)
+    return "\n".join(lines)+("\n" if text.endswith("\n") else "")
+
+
+def _merge_toml_secrets(incoming, existing):
+    """Restore destination values for redacted TOML lines; drop redacted lines with no destination value."""
+    known={};section=""
+    for line in (existing or "").splitlines():
+        table=_TOML_TABLE.match(line)
+        if table:section=table.group(1).strip();continue
+        match=_TOML_ASSIGNMENT.match(line)
+        if match:known[(section,match.group(2))]=line
+    result=[];section=""
+    for line in incoming.splitlines():
+        table=_TOML_TABLE.match(line)
+        if table:section=table.group(1).strip()
+        match=_TOML_ASSIGNMENT.match(line)
+        if match and MIGRATION_REDACTED in match.group(4):
+            original=known.get((section,match.group(2)))
+            if original is not None and MIGRATION_REDACTED not in original:result.append(original)
+            continue
+        result.append(line)
+    return "\n".join(result)+("\n" if incoming.endswith("\n") else "")
+
+
+_URL_USERINFO=re.compile(r"\b((?:https?|ftp)://)[^/@\s]+@",re.IGNORECASE)
+_URL_PASSWORD=re.compile(r"\b([a-z][a-z0-9+.-]*://)[^/@\s:]+:[^/@\s]+@",re.IGNORECASE)
+
+
+def _scrub_git_config(text):
+    """Remove credentials embedded in Git remote URLs and HTTP auth headers."""
+    out=[]
+    for line in text.splitlines():
+        if re.match(r"\s*extraheader\s*=",line,re.IGNORECASE):continue
+        line=_URL_PASSWORD.sub(r"\1",line)
+        line=_URL_USERINFO.sub(r"\1",line)
+        out.append(line)
+    return "\n".join(out)+("\n" if text.endswith("\n") else "")
+
+
+def _scrub_npmrc(text):
+    return "".join(line for line in text.splitlines(keepends=True)
+                   if not re.search(r"(_auth|_authtoken|_password|:always-auth)",line,re.IGNORECASE))
+
 
 def _migration_file_excluded(path):
     path=Path(path)
     if any(part in MIGRATION_SKIP_DIRS for part in path.parts):return True
     name=path.name.lower()
+    if name in MIGRATION_ENV_TEMPLATES:return False
     if name in MIGRATION_SKIP_NAMES or name.startswith(".env"):return True
     if path.suffix.lower() in MIGRATION_SKIP_SUFFIXES:return True
     if name.endswith((".pem",".key")):return True
     return False
 
-def create_workstation_bundle(home,destination,include_workspaces=False):
+
+def _default_workspace_config(workspace_root):
+    return {"schema_version":2,"settings":{"workspace_root":str(workspace_root)},"workspaces":[],"git_profiles":[]}
+
+
+def create_workstation_bundle(home,destination,include_workspaces=False,progress=None):
+    """Export portable configuration. Workspace Root configuration is always included;
+    project folders beneath it are included only when include_workspaces is true."""
     home=Path(home).expanduser().resolve();destination=Path(destination).expanduser()
     destination.parent.mkdir(parents=True,exist_ok=True);items=[];workspace_files=0;workspace_bytes=0
-    config_path=home/".config/linux-work-setup/config.json"
+    config_path=home/MIGRATION_CONFIG
     workspace_root=home/"Projects"
+    saved_config=None
     try:
         if config_path.is_file():
-            saved=json.loads(config_path.read_text(encoding="utf-8"))
-            configured=Path(saved.get("settings",{}).get("workspace_root",str(workspace_root))).expanduser()
+            saved_config=json.loads(config_path.read_text(encoding="utf-8"))
+            configured=Path(saved_config.get("settings",{}).get("workspace_root",str(workspace_root))).expanduser()
             workspace_root=configured if configured.is_absolute() else home/configured
-    except (OSError,UnicodeError,json.JSONDecodeError,TypeError):pass
+    except (OSError,UnicodeError,json.JSONDecodeError,TypeError,AttributeError):saved_config=None
     workspace_root=workspace_root.resolve()
+    profile_files=sorted(str(p.relative_to(home)) for p in (home/MIGRATION_PROFILE_DIR).glob("*.gitconfig") if p.is_file() and not p.is_symlink()) if (home/MIGRATION_PROFILE_DIR).is_dir() else []
     with zipfile.ZipFile(destination,"w",compression=zipfile.ZIP_DEFLATED) as archive:
-        for relative in MIGRATION_FILES:
+        for relative in MIGRATION_FILES+profile_files:
             source=home/relative
+            if relative==MIGRATION_CONFIG and saved_config is None:
+                # The Workspace Root setting must travel even if DevPilot never saved a config file.
+                content=json.dumps(_default_workspace_config(workspace_root),indent=2).encode("utf-8")
+                archive.writestr("home/"+relative,content)
+                items.append({"path":relative,"status":"included","generated":True,"size":len(content)})
+                continue
             if not source.is_file():
                 items.append({"path":relative,"status":"missing"});continue
             if source.is_symlink():
@@ -161,6 +271,8 @@ def create_workstation_bundle(home,destination,include_workspaces=False):
                 content=source.read_bytes()
                 if relative.endswith(".json"):
                     content=json.dumps(_redact_migration_secrets(json.loads(content.decode("utf-8"))),ensure_ascii=False,indent=2).encode("utf-8")
+                elif relative.endswith(".toml"):
+                    content=_redact_toml_secrets(content.decode("utf-8")).encode("utf-8")
                 archive.writestr("home/"+relative,content)
                 items.append({"path":relative,"status":"included","size":len(content)})
             except (OSError,UnicodeError,json.JSONDecodeError) as exc:
@@ -174,17 +286,32 @@ def create_workstation_bundle(home,destination,include_workspaces=False):
                     current_path=Path(current)
                     dirs[:]=[d for d in dirs if d not in MIGRATION_SKIP_DIRS and not (current_path/d).is_symlink()]
                     for filename in files:
-                        source= current_path/filename
+                        source=current_path/filename
                         if source.is_symlink() or _migration_file_excluded(source.relative_to(root)):continue
                         try:
-                            relative=source.relative_to(workspace_root)
-                            archive.write(source,"workspaces/"+relative.as_posix())
-                            size=source.stat().st_size;root_count+=1;root_bytes+=size
+                            relative=source.relative_to(workspace_root);arcname="workspaces/"+relative.as_posix()
+                            if filename=="config" and current_path.name==".git":
+                                data=_scrub_git_config(source.read_text(encoding="utf-8",errors="surrogateescape")).encode("utf-8",errors="surrogateescape")
+                                info=zipfile.ZipInfo.from_file(source,arcname);info.compress_type=zipfile.ZIP_DEFLATED
+                                archive.writestr(info,data);size=len(data)
+                            elif filename==".npmrc":
+                                data=_scrub_npmrc(source.read_text(encoding="utf-8",errors="surrogateescape")).encode("utf-8",errors="surrogateescape")
+                                info=zipfile.ZipInfo.from_file(source,arcname);info.compress_type=zipfile.ZIP_DEFLATED
+                                archive.writestr(info,data);size=len(data)
+                            else:
+                                archive.write(source,arcname);size=source.stat().st_size
+                            root_count+=1;root_bytes+=size
+                            if progress and root_count%200==0:progress(f"{root.name}: {root_count} files")
                         except OSError:continue
                 if root_count:
                     workspace_manifest.append({"directory":root.name,"files":root_count,"bytes":root_bytes})
                     workspace_files+=root_count;workspace_bytes+=root_bytes
-        manifest={"format":MIGRATION_FORMAT,"version":MIGRATION_VERSION,"created_at":datetime.now().astimezone().isoformat(),"source_home":str(home),"workspace_root":str(workspace_root),"include_workspaces":bool(include_workspaces),"items":items,"workspaces":workspace_manifest,"workspace_files":workspace_files,"workspace_bytes":workspace_bytes,"excluded":["SSH private keys","GitHub/agent tokens and credential stores","shell rc files (may contain exported secrets)",".env files and credential files","node_modules/vendor/virtual environments/build caches","database data directories","installed OS packages and binaries"],"note":"Workspace folders directly under the configured workspace root are included recursively, except excluded dependencies, caches, environment files and credentials. SSH config is included; referenced private keys must be transferred separately and securely."}
+                    if progress:progress(f"{root.name}: {root_count} files")
+        note=("Workspace Root configuration is always included. "
+              +("Project folders directly under the Workspace Root are included recursively with Git history; dependencies, caches, environment files and credentials are excluded, and credentials embedded in Git remote URLs are removed. "
+                if include_workspaces else "Project folders were not included (opt-in). ")
+              +"SSH config is included; referenced private keys must be transferred separately and securely. Secret-like configuration values are replaced with a placeholder and are kept from the destination on import.")
+        manifest={"format":MIGRATION_FORMAT,"version":MIGRATION_VERSION,"created_at":datetime.now().astimezone().isoformat(),"source_home":str(home),"workspace_root":str(workspace_root),"include_workspaces":bool(include_workspaces),"items":items,"workspaces":workspace_manifest,"workspace_files":workspace_files,"workspace_bytes":workspace_bytes,"excluded":["SSH private keys","GitHub/agent tokens and credential stores","shell rc files (may contain exported secrets)",".env files and credential files","credentials embedded in Git remote URLs","node_modules/vendor/virtual environments/build caches","database data directories","installed OS packages and binaries"],"note":note}
         archive.writestr("manifest.json",json.dumps(manifest,indent=2).encode("utf-8"))
     try:os.chmod(destination,0o600)
     except OSError:pass
@@ -192,37 +319,70 @@ def create_workstation_bundle(home,destination,include_workspaces=False):
 
 def inspect_workstation_bundle(bundle_path):
     with zipfile.ZipFile(bundle_path,"r") as archive:
-        names=archive.namelist()
+        infos=archive.infolist();names=[info.filename for info in infos]
         if "manifest.json" not in names:raise ValueError("Not a DevPilot workstation backup.")
         manifest=json.loads(archive.read("manifest.json").decode("utf-8"))
         if manifest.get("format")!=MIGRATION_FORMAT or manifest.get("version")!=MIGRATION_VERSION:raise ValueError("Unsupported backup format/version.")
-        for name in names:
-            if name.startswith("/") or ".." in Path(name).parts:raise ValueError("Unsafe path detected in backup.")
+        if len(infos)>MIGRATION_MAX_ENTRIES:raise ValueError("Backup contains too many entries.")
+        if sum(info.file_size for info in infos)>MIGRATION_MAX_BYTES:raise ValueError("Backup is too large to restore safely.")
+        for info in infos:
+            name=info.filename
+            if name.startswith("/") or "\\" in name or ".." in Path(name).parts:raise ValueError("Unsafe path detected in backup.")
+            if ((info.external_attr>>16)&0o170000)==0o120000:raise ValueError("Backup contains a symbolic link, which is not allowed.")
         return manifest,[name for name in names if (name.startswith("home/") or name.startswith("workspaces/")) and not name.endswith("/")]
 
-def restore_workstation_bundle(bundle_path,home,backup_manager):
+
+def summarize_bundle_members(available):
+    """Split bundle members into configuration paths and per-project file counts for previews."""
+    config=[];projects={}
+    for name in available:
+        if name.startswith("home/"):config.append(name[len("home/"):])
+        elif name.startswith("workspaces/"):
+            parts=name.split("/")
+            if len(parts)>2:projects[parts[1]]=projects.get(parts[1],0)+1
+    return config,projects
+
+
+def restore_workstation_bundle(bundle_path,home,backup_manager,progress=None):
     manifest,available=inspect_workstation_bundle(bundle_path);home=Path(home).expanduser().resolve()
-    safety_backup=backup_manager.create();restored=[];old_home=manifest.get("source_home","")
+    old_home=manifest.get("source_home","");new_home=str(home)
+    home_targets=[home/Path(member).relative_to("home") for member in available if member.startswith("home/")]
+    # Back up every configuration file that will be overwritten, not only the default targets.
+    safety_backup=backup_manager.create(extra_files=[t for t in home_targets if t.is_file()])
+    restored=[]
     workspace_root=home/"Projects"
-    config_member="home/.config/linux-work-setup/config.json"
+    config_member="home/"+MIGRATION_CONFIG
     with zipfile.ZipFile(bundle_path,"r") as archive:
         if config_member in available:
             try:
                 config=json.loads(archive.read(config_member).decode("utf-8"))
-                configured=Path(_rewrite_home_paths(config.get("settings",{}).get("workspace_root",str(workspace_root)),old_home,str(home))).expanduser()
+                configured=Path(_rewrite_home_paths(config.get("settings",{}).get("workspace_root",str(workspace_root)),old_home,new_home)).expanduser()
                 workspace_root=configured if configured.is_absolute() else home/configured
-            except (UnicodeError,json.JSONDecodeError,TypeError):pass
-        for member in available:
+            except (UnicodeError,json.JSONDecodeError,TypeError,AttributeError):pass
+        workspace_root=workspace_root.resolve()
+        for count,member in enumerate(available,1):
+            if progress and count%200==0:progress(f"Restored {count} of {len(available)} files")
             if member.startswith("home/"):
                 relative=Path(member).relative_to("home")
                 target=(home/relative).resolve()
                 if not target.is_relative_to(home):raise ValueError("Unsafe destination path.")
-                content=archive.read(member)
+                text=archive.read(member).decode("utf-8")
                 if relative.suffix.lower()==".json":
-                    try:content=json.dumps(_rewrite_home_paths(json.loads(content.decode("utf-8")),old_home,str(home)),ensure_ascii=False,indent=2).encode("utf-8")
-                    except (UnicodeError,json.JSONDecodeError):pass
+                    try:
+                        data=_rewrite_home_paths(json.loads(text),old_home,new_home)
+                        if target.is_file():
+                            try:data=_merge_preserving_secrets(data,json.loads(target.read_text(encoding="utf-8")))
+                            except (OSError,UnicodeError,json.JSONDecodeError):data=_merge_preserving_secrets(data,None)
+                        else:data=_merge_preserving_secrets(data,None)
+                        text=json.dumps(data,ensure_ascii=False,indent=2)
+                    except json.JSONDecodeError:pass
+                elif relative.suffix.lower()==".toml":
+                    existing=target.read_text(encoding="utf-8") if target.is_file() else ""
+                    text=_merge_toml_secrets(_replace_home_in_text(text,old_home,new_home),existing)
+                else:
+                    text=_replace_home_in_text(text,old_home,new_home)
                 target.parent.mkdir(parents=True,exist_ok=True)
-                atomic_write(target,content.decode("utf-8"),0o600)
+                atomic_write(target,text,0o600)
                 restored.append(str(relative))
             elif member.startswith("workspaces/"):
                 relative=Path(member).relative_to("workspaces")
@@ -321,7 +481,8 @@ def mysql_sql_literal(value):
     value=str(value)
     if any(ord(ch)<32 or ord(ch)==127 for ch in value):
         raise ValueError("Control characters are not allowed.")
-    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    # Doubling quotes is safe whether or not NO_BACKSLASH_ESCAPES is enabled.
+    return "'" + value.replace("\\", "\\\\").replace("'", "''") + "'"
 
 
 def build_mysql_user_sql(username, password, privilege_mode, database=""):
@@ -344,6 +505,77 @@ def build_mysql_user_sql(username, password, privilege_mode, database=""):
         + grant.format(account=account)
         + "\nFLUSH PRIVILEGES;\n"
     )
+
+
+_CONTROL_CHARS=re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _reject_control_chars(value,label):
+    value=str(value)
+    if _CONTROL_CHARS.search(value):raise ValueError(f"{label} must not contain line breaks or control characters.")
+    return value
+
+
+def git_config_quote(value,label="Value"):
+    """Quote a git-config value so it cannot start a new line, section or comment."""
+    value=_reject_control_chars(value,label)
+    return '"'+value.replace("\\","\\\\").replace('"','\\"')+'"'
+
+
+def render_git_identity_file(git_name,email):
+    return f"[user]\n\tname = {git_config_quote(git_name,'Commit author name')}\n\temail = {git_config_quote(email,'Commit email')}\n"
+
+
+def render_git_include_block(entries):
+    """entries: iterable of (workspace_path, include_file). Returns the managed ~/.gitconfig block."""
+    lines=[GIT_BEGIN]
+    for workspace_path,include_file in entries:
+        path=_reject_control_chars(str(workspace_path),"Workspace path")
+        if not path.endswith("/"):path+="/"
+        subsection=("gitdir:"+path+"**").replace("\\","\\\\").replace('"','\\"')
+        lines.append(f'[includeIf "{subsection}"]\n\tpath = {git_config_quote(str(include_file),"Include path")}')
+    lines.append(GIT_END)
+    return "\n".join(lines)
+
+
+_SSH_TOKEN=re.compile(r"[A-Za-z0-9._-]{1,253}")
+
+
+def render_ssh_alias_block(profiles):
+    """Render managed SSH Host aliases for SSH profiles, validating every interpolated value."""
+    lines=[SSH_BEGIN]
+    for profile in profiles:
+        if profile.get("auth")!="ssh":continue
+        alias=profile.get("host_alias","");host=profile.get("host","")
+        if not _SSH_TOKEN.fullmatch(alias or ""):raise ValueError(f"Invalid SSH host alias for profile {profile.get('name','')!r}.")
+        if not _SSH_TOKEN.fullmatch(host or ""):raise ValueError(f"Invalid Git host for profile {profile.get('name','')!r}.")
+        key=_reject_control_chars(str(Path(profile.get("key_path","")).expanduser()),"SSH key path")
+        if '"' in key:raise ValueError("SSH key path must not contain quotes.")
+        key_value=f'"{key}"' if any(ch.isspace() for ch in key) else key
+        lines+=[f"Host {alias}",f"    HostName {host}","    User git",f"    IdentityFile {key_value}","    IdentitiesOnly yes",""]
+    lines.append(SSH_END)
+    return "\n".join(lines)
+
+
+def validate_git_profile(data):
+    """Validate user-entered Git profile fields; returns a cleaned copy or raises ValueError."""
+    cleaned={key:str(value).strip() for key,value in data.items()}
+    for key,label in (("name","Profile label"),("git_name","Commit author name"),("email","Commit email"),("host","Git host"),("username","Hosting username")):
+        if not cleaned.get(key):raise ValueError(f"{label} is required.")
+        _reject_control_chars(cleaned[key],label)
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",cleaned["email"]):raise ValueError("Commit email must look like name@example.com.")
+    if not _SSH_TOKEN.fullmatch(cleaned["host"]) or "." not in cleaned["host"]:raise ValueError("Git host must be a hostname such as github.com.")
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98})",cleaned["username"]):raise ValueError("Hosting username contains unsupported characters.")
+    cleaned["auth"]=cleaned.get("auth","ssh").lower()
+    if cleaned["auth"] not in ("ssh","https"):raise ValueError("Authentication must be ssh or https.")
+    return cleaned
+
+
+def make_ssh_alias(host,label,existing_aliases=()):
+    base=f"{host.split('.')[0]}-{''.join(c for c in label.lower() if c.isascii() and (c.isalnum() or c=='-'))}".strip("-") or "git-profile"
+    alias=base;n=2
+    while alias in existing_aliases:alias=f"{base}-{n}";n+=1
+    return alias
 
 
 def ssh_key_settings_url(host):
@@ -407,6 +639,12 @@ def build_redis_acl_command(username,password,key_pattern):
         chunks.append(arg+"\r\n")
     return "".join(chunks)
 
+
+
+def redis_pipe_error_count(transcript):
+    """Return the error count reported by `redis-cli --pipe`, or None when absent."""
+    match=re.search(r"errors:\s*(\d+)",transcript or "")
+    return int(match.group(1)) if match else None
 
 
 def redis_acl_user_exists(acl_list,username):
@@ -849,9 +1087,9 @@ class App(tk.Tk):
                         else:
                             command=["pkexec",executable,"--pipe"]
                             result=subprocess.run(command,input=payload,capture_output=True,text=True,timeout=60,check=False)
-                            transcript=(result.stdout or "")+"\\n"+(result.stderr or "")
-                            summary=re.search(r"errors:\\s*(\\d+)",transcript)
-                            code=0 if result.returncode==0 and summary and int(summary.group(1))==0 else 1
+                            transcript=(result.stdout or "")+"\n"+(result.stderr or "")
+                            summary=redis_pipe_error_count(transcript)
+                            code=0 if result.returncode==0 and summary==0 else 1
                             detail=transcript.strip()
                     else:
                         result=subprocess.run(command,input=payload,capture_output=True,text=True,timeout=60,check=False)
@@ -1371,7 +1609,7 @@ class App(tk.Tk):
         ttk.Label(migration,text="Export selected development configuration from this machine, then import it on another Linux workstation. This does not clone the OS or install packages.",wraplength=930).pack(anchor="w",pady=(0,6))
         self.include_workspace_projects=tk.BooleanVar(value=False)
         ttk.Label(migration,text="Workspace Root path and DevPilot workspace configuration are always included. This option controls only the actual project directories and their files.",wraplength=930).pack(anchor="w")
-        ttk.Checkbutton(migration,text="Also include project folders INSIDE Workspace Root (e.g. charity_STC, DevPilot)",variable=self.include_workspace_projects).pack(anchor="w",pady=(0,6))
+        ttk.Checkbutton(migration,text="Also include project folders inside the Workspace Root (with Git history)",variable=self.include_workspace_projects).pack(anchor="w",pady=(0,6))
         ttk.Button(migration,text="Export workstation backup…",command=self.export_workstation_backup).pack(side="left")
         ttk.Button(migration,text="Import to this machine…",command=self.import_workstation_backup).pack(side="left",padx=8)
         ttk.Label(migration,text="Private SSH keys and credential stores are deliberately excluded. SSH config is included; transfer private keys separately and securely.",wraplength=930,foreground="#8a5b00").pack(anchor="w",pady=(8,0))
@@ -1778,13 +2016,13 @@ class App(tk.Tk):
                 detail=str(key)
             self.gitt.insert("","end",iid=p["id"],values=(p["name"],p["email"],p["auth"],p.get("host_alias",""),status))
     def add_profile(self):
-        d=self.ask("Add Git account",[("name","Profile label (e.g. TechWills)",""),("git_name","Commit author name",""),("email","Commit email",""),("host","Git host (github.com / gitlab.com)","github.com"),("username","Hosting username",""),("auth","Authentication: ssh or https","ssh")])
+        d=self.ask("Add Git account",[("name","Profile label (e.g. Work)",""),("git_name","Commit author name",""),("email","Commit email",""),("host","Git host (github.com / gitlab.com)","github.com"),("username","Hosting username",""),("auth","Authentication: ssh or https","ssh")])
         if not d:return
-        if not all(d[k] for k in ("name","git_name","email","host","username")):messagebox.showerror("Missing data","Complete all fields.");return
-        d["auth"]=d["auth"].lower()
-        if d["auth"] not in ("ssh","https"):messagebox.showerror("Invalid auth","Use ssh or https.");return
-        pid=str(uuid.uuid4());alias=f"{d['host'].split('.')[0]}-{''.join(c for c in d['name'].lower() if c.isalnum() or c=='-')}"
-        self.cfg.data["git_profiles"].append({"id":pid,"name":d["name"],"git_name":d["git_name"],"email":d["email"],"host":d["host"],"username":d["username"],"auth":d["auth"],"host_alias":alias if d["auth"]=="ssh" else "" ,"key_path":str(HOME/".ssh"/f"id_ed25519_{alias}") if d["auth"]=="ssh" else ""})
+        try:d=validate_git_profile(d)
+        except ValueError as exc:messagebox.showerror("Invalid Git account",str(exc));return
+        pid=str(uuid.uuid4())
+        alias=make_ssh_alias(d["host"],d["name"],{p.get("host_alias") for p in self.cfg.data["git_profiles"]}) if d["auth"]=="ssh" else ""
+        self.cfg.data["git_profiles"].append({"id":pid,"name":d["name"],"git_name":d["git_name"],"email":d["email"],"host":d["host"],"username":d["username"],"auth":d["auth"],"host_alias":alias,"key_path":str(HOME/".ssh"/f"id_ed25519_{alias}") if alias else ""})
         self.cfg.save();self.refresh_profiles()
     def selected_profile(self):
         sel=self.gitt.selection()
@@ -1795,12 +2033,14 @@ class App(tk.Tk):
         if not p:return
         d=self.ask("Edit Git account",[("name","Profile label",p["name"]),("git_name","Commit author name",p["git_name"]),("email","Commit email",p["email"]),("host","Git host",p["host"]),("username","Hosting username",p["username"]),("auth","Authentication (ssh or https)",p["auth"])])
         if not d:return
-        if not all(d[k] for k in d):messagebox.showerror("Missing data","Complete all fields.");return
-        p.update(name=d["name"],git_name=d["git_name"],email=d["email"],host=d["host"],username=d["username"],auth=d["auth"].lower())
+        try:d=validate_git_profile(d)
+        except ValueError as exc:messagebox.showerror("Invalid Git account",str(exc));return
+        p.update(name=d["name"],git_name=d["git_name"],email=d["email"],host=d["host"],username=d["username"],auth=d["auth"])
         if p["auth"]=="ssh":
-            alias=f"{p['host'].split('.')[0]}-{''.join(c for c in p['name'].lower() if c.isalnum() or c=='-')}"
-            p["host_alias"]=alias;p["key_path"]=str(HOME/".ssh"/f"id_ed25519_{alias}")
-        else:p["host_alias"]="";p["key_path"]=""
+            # Keep the existing alias and key so renaming a profile never orphans its SSH key.
+            if not p.get("host_alias") or not p.get("key_path"):
+                alias=make_ssh_alias(p["host"],p["name"],{x.get("host_alias") for x in self.cfg.data["git_profiles"] if x is not p})
+                p["host_alias"]=alias;p["key_path"]=str(HOME/".ssh"/f"id_ed25519_{alias}")
         self.cfg.save();self.refresh_profiles();self.refresh_workspaces()
     def remove_profile(self):
         p=self.selected_profile()
@@ -1810,21 +2050,6 @@ class App(tk.Tk):
             if w.get("git_profile_id")==p["id"]:w["git_profile_id"]=None
         self.cfg.data["git_profiles"]=[x for x in self.cfg.data["git_profiles"] if x["id"]!=p["id"]]
         self.cfg.save();self.refresh_profiles();self.refresh_workspaces()
-    def generate_key(self):
-        p=self.selected_profile()
-        if not p:return
-        if p["auth"]!="ssh":messagebox.showinfo("HTTPS profile","Switch this profile to SSH to generate a key.");return
-        key=Path(p["key_path"]).expanduser()
-        if key.exists():
-            messagebox.showinfo("Key exists",f"Key already exists:\n{key}\nNo file was overwritten.");return
-        key.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
-        cmd=["ssh-keygen","-t","ed25519","-C",p["email"],"-f",str(key)]
-        proc=subprocess.run(cmd,input="\n\n",capture_output=True,text=True)
-        if proc.returncode:
-            messagebox.showerror("ssh-keygen failed",proc.stderr or proc.stdout);return
-        os.chmod(key,0o600);os.chmod(Path(str(key)+".pub"),0o644)
-        messagebox.showinfo("SSH key generated",f"Public key:\n{key}.pub\n\nAdd this public key to {p['host']} account. Private key stays on this device.")
-        self.refresh_profiles()
     def setup_ssh(self):
         """Guide an SSH profile through key registration, agent loading and testing."""
         p=self.selected_profile()
@@ -1885,14 +2110,9 @@ class App(tk.Tk):
         def apply_alias():
             if not key.is_file():messagebox.showinfo("Key missing","Generate or select the SSH key first.");return
             try:
+                sshblock=render_ssh_alias_block(self.cfg.data["git_profiles"])
                 backup=self.backup.create(extra_files=[HOME/".ssh"/"config"])
-                sshlines=[SSH_BEGIN]
-                for profile in self.cfg.data["git_profiles"]:
-                    if profile.get("auth")!="ssh":continue
-                    profile_key=Path(profile.get("key_path","")).expanduser()
-                    sshlines += [f"Host {profile['host_alias']}",f"    HostName {profile['host']}","    User git",f"    IdentityFile {profile_key}","    IdentitiesOnly yes",""]
-                sshlines.append(SSH_END)
-                SafeConfigEditor.replace_block(HOME/".ssh"/"config",SSH_BEGIN,SSH_END,"\n".join(sshlines));os.chmod(HOME/".ssh",0o700)
+                SafeConfigEditor.replace_block(HOME/".ssh"/"config",SSH_BEGIN,SSH_END,sshblock);os.chmod(HOME/".ssh",0o700)
                 status.set(f"SSH alias applied. Backup: {backup}")
             except Exception as exc:messagebox.showerror("Could not configure SSH",str(exc))
         def test_connection():
@@ -1936,32 +2156,60 @@ class App(tk.Tk):
             self.cfg.save();win.destroy();self.refresh_workspaces()
         ttk.Button(win,text="Save assignment",command=save).pack(pady=10);win.wait_window()
     def do_backup(self):
-        try:p=self.backup.create();self.backlog.insert("end",f"Backup created: {p}\\n");messagebox.showinfo("Backup complete",str(p))
+        try:p=self.backup.create();self.backlog.insert("end",f"Backup created: {p}\n");messagebox.showinfo("Backup complete",str(p))
         except Exception as e:messagebox.showerror("Backup failed",str(e))
+
+    def _run_migration_task(self,title,work,done):
+        """Run export/import off the UI thread with a visible, non-blocking progress window."""
+        win=tk.Toplevel(self);win.title(title);win.transient(self);win.resizable(False,False)
+        ttk.Label(win,text=title,font=("Sans",11,"bold")).pack(padx=18,pady=(16,6))
+        status=tk.StringVar(value="Working…");ttk.Label(win,textvariable=status,width=48).pack(padx=18)
+        bar=ttk.Progressbar(win,mode="indeterminate",length=340);bar.pack(padx=18,pady=(10,16));bar.start(12)
+        win.protocol("WM_DELETE_WINDOW",lambda:status.set("Still running — please wait…"))
+        def report(message):
+            try:self.after(0,status.set,message)
+            except tk.TclError:pass
+        def worker():
+            try:result=(work(report),None)
+            except Exception as exc:result=(None,exc)
+            def finish():
+                bar.stop();win.destroy();done(*result)
+            try:self.after(0,finish)
+            except tk.TclError:pass
+        threading.Thread(target=worker,daemon=True).start()
 
     def export_workstation_backup(self):
         destination=filedialog.asksaveasfilename(title="Export DevPilot workstation backup",defaultextension=".devpilot.zip",filetypes=[("DevPilot workstation backup","*.devpilot.zip"),("ZIP archive","*.zip")],initialfile="devpilot-workstation-"+datetime.now().strftime("%Y%m%d")+".devpilot.zip")
         if not destination:return
-        try:
-            manifest=create_workstation_bundle(HOME,destination,include_workspaces=self.include_workspace_projects.get())
+        include=self.include_workspace_projects.get()
+        def done(manifest,error):
+            if error:messagebox.showerror("Export failed",str(error));return
             included=[item["path"] for item in manifest["items"] if item["status"]=="included"]
             skipped=[item["path"] for item in manifest["items"] if item["status"]!="included"]
-            self.backlog.insert("end",f"Portable workstation backup: {destination}\\nIncluded: {len(included)}\\nSkipped/missing: {len(skipped)}\\n")
-            messagebox.showinfo("Export complete",f"Backup created.\\nIncluded files: {len(included)}\\nSkipped or missing: {len(skipped)}\\n\\nCopy this archive to the Pop!_OS machine.")
-        except Exception as exc:messagebox.showerror("Export failed",str(exc))
+            projects=f"\nProject folders: {len(manifest['workspaces'])} ({manifest['workspace_files']} files)" if include else "\nProject folders: not included"
+            self.backlog.insert("end",f"Portable workstation backup: {destination}\nIncluded: {len(included)}\nSkipped/missing: {len(skipped)}{projects}\n")
+            messagebox.showinfo("Export complete",f"Backup created:\n{destination}\n\nConfiguration files included: {len(included)}\nSkipped or missing: {len(skipped)}{projects}\n\nCopy this archive to the destination workstation and import it there. Private SSH keys are not included.")
+        self._run_migration_task("Exporting workstation backup",lambda report:create_workstation_bundle(HOME,destination,include_workspaces=include,progress=report),done)
 
     def import_workstation_backup(self):
         source=filedialog.askopenfilename(title="Select DevPilot workstation backup",filetypes=[("DevPilot workstation backup","*.devpilot.zip"),("ZIP archive","*.zip")])
         if not source:return
-        try:
-            manifest,available=inspect_workstation_bundle(source)
-            preview="\\n".join(str(Path(name).relative_to("home")) for name in available)
-            if not messagebox.askyesno("Review workstation restore",f"Source machine: {manifest.get('source_home','unknown')}\\n\\nFiles to restore ({len(available)}):\\n{preview}\\n\\nExisting target files will first be backed up. Continue?"):return
-            safety_backup,restored=restore_workstation_bundle(source,HOME,self.backup)
-            self.backlog.insert("end",f"Restored workstation configuration from: {source}\\nFiles restored: {len(restored)}\\nSafety backup: {safety_backup}\\n")
-            self.cfg=Config();self.refresh_profiles();self.refresh_toolkit()
-            messagebox.showinfo("Import complete",f"Restored {len(restored)} configuration files.\\nSafety backup: {safety_backup}\\n\\nRestart DevPilot and review Git/SSH and agent integrations. Private SSH keys were not imported.")
-        except Exception as exc:messagebox.showerror("Import failed",str(exc))
+        try:manifest,available=inspect_workstation_bundle(source)
+        except Exception as exc:messagebox.showerror("Import failed",str(exc));return
+        config,projects=summarize_bundle_members(available)
+        preview="\n".join("  "+name for name in config) or "  (none)"
+        project_lines="\n".join(f"  {name}: {count} files" for name,count in sorted(projects.items())) or "  (none)"
+        if not messagebox.askyesno("Review workstation restore",f"Source machine home: {manifest.get('source_home','unknown')}\nCreated: {manifest.get('created_at','unknown')}\n\nConfiguration files ({len(config)}):\n{preview}\n\nProject folders ({len(projects)}):\n{project_lines}\n\nEvery file that will be overwritten is backed up first. Secrets already on this machine are kept. Continue?"):return
+        def done(result,error):
+            if error:messagebox.showerror("Import failed",str(error));return
+            safety_backup,restored=result
+            self.backlog.insert("end",f"Restored workstation configuration from: {source}\nFiles restored: {len(restored)}\nSafety backup: {safety_backup}\n")
+            try:self.cfg=Config()
+            except Exception as exc:messagebox.showerror("Configuration reload failed",str(exc));return
+            self.rootvar.set(self.cfg.data["settings"]["workspace_root"])
+            self.refresh_workspaces();self.refresh_profiles();self.refresh_toolkit()
+            messagebox.showinfo("Import complete",f"Restored {len(restored)} files.\nSafety backup: {safety_backup}\n\nReview Git/SSH and agent integrations. Private SSH keys were not imported; transfer them separately and securely.")
+        self._run_migration_task("Importing workstation backup",lambda report:restore_workstation_bundle(source,HOME,self.backup,progress=report),done)
 
     def _git_repository_root(self, folder):
         """Return the Git work-tree root for a folder, or None when it is not a repository."""
@@ -2067,27 +2315,21 @@ class App(tk.Tk):
         if not messagebox.askyesno("Apply configuration","Back up current config, then update managed sections in ~/.gitconfig and ~/.ssh/config? Existing unmanaged content will be preserved."):
             return
         try:
-            backup=self.backup.create()
-            includes=[]
-            for p in profiles:
-                pf=PROFILE_DIR/(p["id"]+".gitconfig")
-                atomic_write(pf,f'[user]\n\tname = {p["git_name"]}\n\temail = {p["email"]}\n',0o600)
+            entries=[]
             for w in assigned:
                 p=next((x for x in profiles if x["id"]==w["git_profile_id"]),None)
-                if not p:continue
-                path=str(Path(w["path"]).expanduser().resolve())
-                if not path.endswith("/"):path+="/"
-                includes.append(f'[includeIf "gitdir:{path}**"]\n\tpath = {PROFILE_DIR/(p["id"]+".gitconfig")}')
-            gitblock=GIT_BEGIN+"\n"+"\n".join(includes)+"\n"+GIT_END
+                if p:entries.append((Path(w["path"]).expanduser().resolve(),PROFILE_DIR/(p["id"]+".gitconfig")))
+            # Render (and validate) everything before touching any file.
+            identity_files={p["id"]:render_git_identity_file(p["git_name"],p["email"]) for p in profiles}
+            gitblock=render_git_include_block(entries)
+            has_ssh=any(p["auth"]=="ssh" for p in profiles)
+            sshblock=render_ssh_alias_block(profiles) if has_ssh else None
+            backup=self.backup.create()
+            for profile_id,content in identity_files.items():
+                atomic_write(PROFILE_DIR/(profile_id+".gitconfig"),content,0o600)
             SafeConfigEditor.replace_block(HOME/".gitconfig",GIT_BEGIN,GIT_END,gitblock)
-            sshlines=[SSH_BEGIN]
-            for p in profiles:
-                if p["auth"]!="ssh":continue
-                key=Path(p["key_path"]).expanduser()
-                sshlines += [f"Host {p['host_alias']}",f"    HostName {p['host']}",f"    User git",f"    IdentityFile {key}", "    IdentitiesOnly yes",""]
-            sshlines.append(SSH_END)
-            if any(p["auth"]=="ssh" for p in profiles):
-                SafeConfigEditor.replace_block(HOME/".ssh"/"config",SSH_BEGIN,SSH_END,"\n".join(sshlines))
+            if has_ssh:
+                SafeConfigEditor.replace_block(HOME/".ssh"/"config",SSH_BEGIN,SSH_END,sshblock)
                 os.chmod(HOME/".ssh",0o700)
             self.gitstatus.config(text=f"Applied workspace Git/SSH configuration. Backup: {backup}")
             messagebox.showinfo("Applied",f"Workspace Git conditional includes and SSH host aliases updated.\nBackup: {backup}\n\nFor SSH remotes, use the generated Host alias, e.g. git@github-work:owner/repo.git.\nFor HTTPS, use a secure credential helper; no token/password was saved.")

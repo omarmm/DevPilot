@@ -26,13 +26,14 @@ class DatabaseServerTests(unittest.TestCase):
         namespace = {"Path": Path, "shlex": shlex}
         exec(compile(ast.Module(body=[parser], type_ignores=[]), str(SOURCE), "exec"), namespace)
         helpers = [node for node in module.body if isinstance(node, ast.FunctionDef)
-                   and node.name in {"mysql_sql_literal", "build_mysql_user_sql", "_validate_access_credentials", "_sql_string_literal", "build_postgresql_user_sql", "build_redis_acl_command", "redis_acl_user_exists"}]
+                   and node.name in {"mysql_sql_literal", "build_mysql_user_sql", "_validate_access_credentials", "_sql_string_literal", "build_postgresql_user_sql", "build_redis_acl_command", "redis_acl_user_exists", "redis_pipe_error_count"}]
         helper_namespace = {"re": re}
         exec(compile(ast.Module(body=helpers, type_ignores=[]), str(SOURCE), "exec"), helper_namespace)
         cls.build_mysql_user_sql = staticmethod(helper_namespace["build_mysql_user_sql"])
         cls.build_postgresql_user_sql = staticmethod(helper_namespace["build_postgresql_user_sql"])
         cls.build_redis_acl_command = staticmethod(helper_namespace["build_redis_acl_command"])
         cls.redis_acl_user_exists = staticmethod(helper_namespace["redis_acl_user_exists"])
+        cls.redis_pipe_error_count = staticmethod(helper_namespace["redis_pipe_error_count"])
         cls.parse_processes = staticmethod(namespace["parse_unmanaged_database_processes"])
 
     def test_mysql_user_sql_is_scoped_to_database_by_default_mode(self):
@@ -52,7 +53,16 @@ class DatabaseServerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.build_mysql_user_sql('omar', 'short', 'admin')
         sql = self.build_mysql_user_sql('omar', "pass'word\\123456", 'admin')
-        self.assertIn("pass\\'word\\\\123456", sql)
+        # Quotes are doubled (safe with and without NO_BACKSLASH_ESCAPES); backslashes are escaped.
+        self.assertIn("'pass''word\\\\123456'", sql)
+        self.assertNotIn("\\'", sql)
+
+    def test_redis_pipe_success_is_detected_from_real_output(self):
+        transcript = ("All data transferred. Waiting for the last reply...\n"
+                      "Last reply received from server.\nerrors: 0, replies: 1\n")
+        self.assertEqual(self.redis_pipe_error_count(transcript), 0)
+        self.assertEqual(self.redis_pipe_error_count("errors: 2, replies: 2"), 2)
+        self.assertIsNone(self.redis_pipe_error_count("Could not connect to Redis"))
 
     def test_postgresql_user_sql_is_scoped_to_existing_database(self):
         sql = self.build_postgresql_user_sql("app_user", "strong-password-123", "app_db")
