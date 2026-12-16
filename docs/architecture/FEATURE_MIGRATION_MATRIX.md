@@ -58,11 +58,13 @@ Line references point to `linux_work_setup.py` at `356228c`.
 
 | Feature | Current | Target | Status | Tests | Limitations |
 |---|---|---|---|---|---|
-| Catalogue (OpenCode, Claude Code, Codex, Copilot) | `AI_AGENTS` l.37 | `core::catalog::agents` | Legacy | catalogue tests ported | |
-| Detect + version (extra PATH dirs) | l.1625 | `adapters::agents::detect` parallel | Legacy | | |
-| Install/update via vendor script with confirmation | l.1664 | task; verbatim command in dialog | Legacy | | Unsigned vendor scripts (S-5) |
-| Launch in terminal at directory | l.1698 | `adapters::terminal::launch` (single terminal list) | Legacy | argv builder per terminal | |
-| MCP servers view | — | read-only list from each agent's config | New (Phase 3) | parser tests | |
+| Catalogue (OpenCode, Claude Code, Codex, Copilot) | `AI_AGENTS` l.37 | `core::catalog::AGENTS` | Ported | catalogue uniqueness test | |
+| Detect + version (extra PATH dirs) | l.1625 | `adapters::binaries::detect_many` via Runner | Ported | FakeRunner installed/missing/version test | Version is the first non-empty output line; executable lookup uses PATH plus supported user bin dirs |
+| AI Agents inventory page (Phase 2.3) | legacy agent section | `features/Agents.tsx` + `agents_snapshot` | Ported | browser mock UI + shell navigation tests | Desktop execution still requires local verification |
+| Known developer-tool integration declarations (read-only) | toolkit integration detection | `adapters::integrations::detect` | Ported | temp-home detection tests | Known paths/schemas only; config presence is not live connectivity; JSONC and arbitrary MCP server inventories are not claimed |
+| Install/update via vendor script with confirmation | l.1664 | task; verbatim command in dialog | Legacy | | Unsigned vendor scripts (S-5); deferred to Phase 3 |
+| Launch in terminal at directory | l.1698 | `adapters::terminal::launch` (single terminal list) | Legacy | argv builder per terminal | Deferred to Phase 3 |
+| Full MCP server inventory | — | future read-only parser across supported agent config formats | Legacy | parser tests | Not implemented by Phase 2.3; do not infer connected/healthy state |
 
 ## Developer Toolkit
 
