@@ -8,6 +8,7 @@ import { Overview } from "./features/Overview";
 import { Projects } from "./features/Projects";
 import { Pending } from "./features/Pending";
 import { Settings } from "./features/Settings";
+import { Toolkit } from "./features/Toolkit";
 import { api } from "./lib/ipc";
 import { invalidate, useQuery } from "./lib/query";
 import { TaskProvider, useTasks } from "./lib/tasks";
@@ -19,7 +20,7 @@ import { CommandPalette, type PaletteCommand } from "./shell/CommandPalette";
 import { SECTIONS, sectionById } from "./shell/sections";
 import { Sidebar } from "./shell/Sidebar";
 
-const IMPLEMENTED: SectionId[] = ["overview", "environment", "databases", "projects", "git", "agents", "settings"];
+const IMPLEMENTED: SectionId[] = ["overview", "environment", "databases", "projects", "git", "agents", "toolkit", "settings"];
 
 function Shell() {
   const [section, setSection] = useState<SectionId>("overview");
@@ -99,6 +100,7 @@ function Shell() {
             {section === "projects" && <Projects />}
             {section === "git" && <GitSsh />}
             {section === "agents" && <Agents />}
+            {section === "toolkit" && <Toolkit />}
             {section === "settings" && <Settings theme={theme} onTheme={chooseTheme} />}
             {!IMPLEMENTED.includes(section) && <Pending section={def} />}
           </div>
