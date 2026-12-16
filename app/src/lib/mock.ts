@@ -129,10 +129,18 @@ const integrations = (agent: string, rtk: boolean, serena: boolean, mem: boolean
 const agents: AgentsSnapshot = {
   curlAvailable: true,
   agents: [
-    { id: "claude", name: "Claude Code", vendor: "Anthropic", command: "claude", installCommand: "curl -fsSL https://claude.ai/install.sh | bash", docs: "https://code.claude.com/docs/en/getting-started", note: null, binary: { command: "claude", path: `${HOME}/.local/bin/claude`, version: "2.1.0 (Claude Code)" }, health: "ok", label: "Installed", integrations: integrations("claude", true, true, true) },
-    { id: "opencode", name: "OpenCode", vendor: "SST", command: "opencode", installCommand: "curl -fsSL https://opencode.ai/v2/install | bash", docs: "https://opencode.ai/docs/", note: null, binary: { command: "opencode", path: `${HOME}/.opencode/bin/opencode`, version: "opencode v2.4.2" }, health: "ok", label: "Installed", integrations: integrations("opencode", false, true, false) },
-    { id: "codex", name: "Codex CLI", vendor: "OpenAI", command: "codex", installCommand: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", docs: "https://learn.chatgpt.com/docs/cli", note: null, binary: { command: "codex", path: null, version: null }, health: "missing", label: "Not installed", integrations: integrations("codex", false, false, false).slice(0, 2) },
-    { id: "copilot", name: "GitHub Copilot CLI", vendor: "GitHub", command: "copilot", installCommand: "curl -fsSL https://gh.io/copilot-install | bash", docs: "https://docs.github.com/en/copilot", note: "Requires an eligible Copilot subscription.", binary: { command: "copilot", path: null, version: null }, health: "missing", label: "Not installed", integrations: [] },
+    { id: "claude", name: "Claude Code", vendor: "Anthropic", command: "claude", installCommand: "curl -fsSL https://claude.ai/install.sh | bash", docs: "https://code.claude.com/docs/en/getting-started", note: null, binary: { command: "claude", path: `${HOME}/.local/bin/claude`, version: "2.1.0 (Claude Code)" }, health: "ok", label: "Installed", configFiles: [
+      { path: `${HOME}/.claude/settings.json`, format: "JSON", exists: true, readable: true, symlink: false, sizeBytes: 820, label: "Readable", detail: "File metadata is readable; configuration contents are not exposed." },
+      { path: `${HOME}/.claude.json`, format: "JSON", exists: true, readable: true, symlink: false, sizeBytes: 2400, label: "Readable", detail: "File metadata is readable; configuration contents are not exposed." },
+    ], integrations: integrations("claude", true, true, true) },
+    { id: "opencode", name: "OpenCode", vendor: "SST", command: "opencode", installCommand: "curl -fsSL https://opencode.ai/v2/install | bash", docs: "https://opencode.ai/docs/", note: null, binary: { command: "opencode", path: `${HOME}/.opencode/bin/opencode`, version: "opencode v2.4.2" }, health: "ok", label: "Installed", configFiles: [
+      { path: `${HOME}/.config/opencode/opencode.json`, format: "JSON / JSONC", exists: true, readable: true, symlink: false, sizeBytes: 610, label: "Readable", detail: "File metadata is readable; configuration contents are not exposed." },
+    ], integrations: integrations("opencode", false, true, false) },
+    { id: "codex", name: "Codex CLI", vendor: "OpenAI", command: "codex", installCommand: "curl -fsSL https://chatgpt.com/codex/install.sh | sh", docs: "https://learn.chatgpt.com/docs/cli", note: null, binary: { command: "codex", path: null, version: null }, health: "missing", label: "Not installed", configFiles: [
+      { path: `${HOME}/.codex/config.toml`, format: "TOML", exists: false, readable: false, symlink: false, sizeBytes: null, label: "Missing", detail: "No file exists at this supported global configuration location." },
+      { path: `${HOME}/.codex/hooks.json`, format: "JSON", exists: false, readable: false, symlink: false, sizeBytes: null, label: "Missing", detail: "No file exists at this supported global configuration location." },
+    ], integrations: integrations("codex", false, false, false).slice(0, 2) },
+    { id: "copilot", name: "GitHub Copilot CLI", vendor: "GitHub", command: "copilot", installCommand: "curl -fsSL https://gh.io/copilot-install | bash", docs: "https://docs.github.com/en/copilot", note: "Requires an eligible Copilot subscription.", binary: { command: "copilot", path: null, version: null }, health: "missing", label: "Not installed", configFiles: [], integrations: [] },
   ],
 };
 
