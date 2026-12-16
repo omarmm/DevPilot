@@ -71,15 +71,15 @@ Line references point to `linux_work_setup.py` at `356228c`.
 
 | Feature | Current | Target | Status | Tests | Limitations |
 |---|---|---|---|---|---|
-| Read-only Developer Toolkit inventory (Phase 2.4) | legacy toolkit section | `features/Toolkit.tsx` + `toolkit_snapshot` | In Progress | browser UI + shell navigation; desktop discovery pending | No install/update/configuration actions in this phase |
-| Detect RTK/Serena/ccusage/claude-mem | l.1105 | catalogue + `adapters::binaries::detect_many` | In Progress | binary detection + toolkit snapshot verification | ccusage can be available via npx without a global binary; claude-mem may be a plugin rather than an executable |
+| Read-only Developer Toolkit inventory (Phase 2.4) | legacy toolkit section | `features/Toolkit.tsx` + `toolkit_snapshot` | Verified | 71 frontend tests pass; desktop page manually checked; 162 core tests pass | No install/update/configuration actions in this phase |
+| Detect RTK/Serena/ccusage/claude-mem | l.1105 | catalogue + `adapters::binaries::detect_many` | Verified | desktop discovery verified; binary detection covered by core tests | ccusage can be available via npx without a global binary; claude-mem may be a plugin rather than an executable |
 | Install/update per tool | l.1153 | task | Legacy | | T-1 claude-mem OpenCode-only; deferred to Phase 3 |
 | RTK `init` per client + backup + verify | l.1182 | AI Agents ▸ integration toggle | Legacy | argv tests | Deferred to Phase 3 |
 | Serena MCP merge into OpenCode + toggle | l.527, l.1203 | `domain::opencode::merge_serena` | Legacy | port merge tests | JSONC not supported; deferred to Phase 3 |
-| Integration detection matrix | l.1083 | per-agent integration status | In Progress | detection tests on temp home + desktop verification | Supported declarations only; does not prove live connectivity |
+| Integration detection matrix | l.1083 | per-agent integration status | Verified | core tests + desktop page manually checked | Supported declarations only; does not prove live connectivity |
 | ccusage daily/weekly/session | l.543, l.1269 | `adapters::ccusage` + Usage view | Legacy | port parser tests | Pricing coverage from ccusage; deferred beyond discovery |
 | RTK gain report | l.1270 | Usage view | Legacy | | Text output only; deferred beyond discovery |
-| claude-mem data directory + worker health discovery | l.1301–1364 | Toolkit ▸ claude-mem detail | In Progress | data-dir/port parser tests + desktop verification | Loopback health probe only; telemetry and installer remain deferred |
+| claude-mem data directory + worker health discovery | l.1301–1364 | Toolkit ▸ claude-mem detail | Verified | desktop page manually checked; core tests pass | Loopback health probe only; telemetry and installer remain deferred |
 
 ## Backup & Migration
 
