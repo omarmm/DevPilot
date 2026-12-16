@@ -62,7 +62,7 @@ fn read_manifest(path: &Path) -> CoreResult<(Option<usize>, Vec<String>, &'stati
         Ok(meta) if meta.file_type().is_symlink() => return Ok((None, vec![], "symlink")),
         Ok(meta) if !meta.is_file() => return Ok((None, vec![], "invalid")),
         Ok(meta) if meta.len() > MAX_MANIFEST_BYTES => return Ok((None, vec![], "tooLarge")),
-        Ok(_) => {}
+        Ok(meta) => meta,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok((None, vec![], "missing")),
         Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return Ok((None, vec![], "unreadable")),
         Err(err) => return Err(err.into()),
