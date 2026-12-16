@@ -71,6 +71,11 @@ export function BackupMigration() {
           <div className="list-row"><ShieldCheck size={17} /><div className="grow"><div className="row-title">Path and secret handling</div><div className="row-sub">Home paths are rewritten on import. Secret-like configuration values are redacted in the bundle and destination secrets are preserved.</div></div></div>
         </div>
       </Card>
+      <Card title="Backup retention" subtitle="Planned management capability — not active in this discovery phase.">
+        <div className="card-pad">
+          <p className="row-sub">You will be able to manually delete selected old safety backups to free disk space. Deletion will require an explicit confirmation showing the backup date, location and recorded contents. DevPilot will not automatically delete backups or apply a retention policy without your instruction.</p>
+        </div>
+      </Card>
       <Callout tone="attention" title="Items not included in a portable migration">
         Private SSH keys, credential stores and tokens, .env files, shell startup files, database data directories, installed OS packages and binaries are excluded. Private SSH keys must be transferred separately and securely.
       </Callout>
