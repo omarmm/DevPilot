@@ -101,7 +101,7 @@ fn inspect_config(home: &Path, relative: &str, format: &'static str) -> AgentCon
     match opened {
         Ok(file) => {
             let current = file.metadata().ok();
-            let safe = current.is_some_and(|m| m.is_file() && m.len() <= MAX_CONFIG_METADATA_BYTES);
+            let safe = current.as_ref().is_some_and(|m| m.is_file() && m.len() <= MAX_CONFIG_METADATA_BYTES);
             AgentConfigFile {
                 path,
                 format,
