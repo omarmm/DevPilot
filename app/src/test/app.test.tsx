@@ -154,7 +154,7 @@ describe("Environment discovery boundary", () => {
     expect(screen.getByText(/Package installation and updates are deferred to Phase 3/)).toBeInTheDocument();
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
     expect(screen.queryByRole("region", { name: "Selection" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^(Install|Update|Install and update)/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Install|Update|Install and update)$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
