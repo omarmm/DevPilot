@@ -2,7 +2,7 @@
 
 Every capability of the legacy app (`linux_work_setup.py`, 0.5.3-preview) and where it goes. The legacy app is retired only when **every** row is `Verified`.
 
-**Status values:** `Legacy` (only in the Tk app) · `Ported` (in the new app, tests pass) · `Verified` (ported, workflow-checked manually or by an integration test, parity confirmed) · `Fixed-legacy` (defect fixed in the Tk app during transition).
+**Status values:** `Legacy` (not yet ported) · `In Progress` (implementation exists; required verification is pending) · `Ported` (in the new app, automated tests pass) · `Verified` (ported, workflow-checked manually or by an integration test, parity confirmed) · `Fixed-legacy` (defect fixed in the Tk app during transition).
 
 Line references point to `linux_work_setup.py` at `356228c`.
 
@@ -60,9 +60,9 @@ Line references point to `linux_work_setup.py` at `356228c`.
 |---|---|---|---|---|---|
 | Catalogue (OpenCode, Claude Code, Codex, Copilot) | `AI_AGENTS` l.37 | `core::catalog::AGENTS` | Ported | catalogue uniqueness test | |
 | Detect + version (extra PATH dirs) | l.1625 | `adapters::binaries::detect_many` via Runner | Ported | FakeRunner installed/missing/version test | Version is the first non-empty output line; executable lookup uses PATH plus supported user bin dirs |
-| AI Agents inventory page (Phase 2.3) | legacy agent section | `features/Agents.tsx` + `agents_snapshot` | Ported | browser mock UI + shell navigation tests | Desktop execution still requires local verification |
-| Supported global agent config locations (metadata only) | known agent config paths | `usecases::agents::config_files` | Ported | temp-home missing/readable/symlink/secret-non-disclosure tests | Claude, OpenCode and Codex paths only; Copilot paths and project-local config discovery are not yet catalogued; max 1 MiB; symlinks not followed |
-| Known developer-tool integration declarations (read-only) | toolkit integration detection | `adapters::integrations::detect` | Ported | temp-home detection tests | Known paths/schemas only; config presence is not live connectivity; JSONC and arbitrary MCP server inventories are not claimed |
+| AI Agents inventory page (Phase 2.3) | legacy agent section | `features/Agents.tsx` + `agents_snapshot` | In Progress | browser mock UI + shell navigation tests (pending execution) | Desktop execution still requires local verification |
+| Supported global agent config locations (metadata only) | known agent config paths | `usecases::agents::config_files` | In Progress | temp-home missing/readable/symlink/secret-non-disclosure tests (pending execution) | Claude, OpenCode and Codex paths only; Copilot paths and project-local config discovery are not yet catalogued; max 1 MiB; symlinks not followed |
+| Known developer-tool integration declarations (read-only) | toolkit integration detection | `adapters::integrations::detect` | In Progress | temp-home detection tests (pending execution) | Known paths/schemas only; config presence is not live connectivity; JSONC and arbitrary MCP server inventories are not claimed |
 | Install/update via vendor script with confirmation | l.1664 | task; verbatim command in dialog | Legacy | | Unsigned vendor scripts (S-5); deferred to Phase 3 |
 | Launch in terminal at directory | l.1698 | `adapters::terminal::launch` (single terminal list) | Legacy | argv builder per terminal | Deferred to Phase 3 |
 | Full MCP server inventory | — | future read-only parser across supported agent config formats | Legacy | parser tests | Not implemented by Phase 2.3; do not infer connected/healthy state |
