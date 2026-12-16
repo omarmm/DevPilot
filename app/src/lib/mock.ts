@@ -156,8 +156,8 @@ const toolkit: ToolkitSnapshot = {
 };
 
 const backups: BackupEntry[] = [
-  { id: "20261214-091522-118204", path: `${HOME}/.local/share/linux-work-setup/backups/20261214-091522-118204`, files: 4, items: [".gitconfig", ".ssh/config", ".bashrc", ".config/linux-work-setup/config.json"] },
-  { id: "20261209-174003-552901", path: `${HOME}/.local/share/linux-work-setup/backups/20261209-174003-552901`, files: 3, items: [".gitconfig", ".ssh/config", ".config/linux-work-setup/config.json"] },
+  { id: "20261214-091522-118204", path: `${HOME}/.local/share/linux-work-setup/backups/20261214-091522-118204`, files: 4, manifestStatus: "valid", items: [".gitconfig", ".ssh/config", ".bashrc", ".config/linux-work-setup/config.json"] },
+  { id: "20261209-174003-552901", path: `${HOME}/.local/share/linux-work-setup/backups/20261209-174003-552901`, files: 3, manifestStatus: "valid", items: [".gitconfig", ".ssh/config", ".config/linux-work-setup/config.json"] },
 ];
 
 // The Overview's Git tile and attention items are derived from the Git mock
