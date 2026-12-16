@@ -76,18 +76,6 @@ pub async fn environment_snapshot(
 }
 
 #[tauri::command]
-pub async fn environment_install(
-    state: State<'_, AppState>,
-    packages: Vec<String>,
-    upgrade: bool,
-) -> CoreResult<TaskId> {
-    blocking(&state, move |ctx| {
-        usecases::environment::install(&ctx, &packages, upgrade)
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn databases_snapshot(
     state: State<'_, AppState>,
 ) -> CoreResult<usecases::databases::DatabaseSnapshot> {
