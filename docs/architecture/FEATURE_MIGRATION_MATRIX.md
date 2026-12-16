@@ -85,7 +85,9 @@ Line references point to `linux_work_setup.py` at `356228c`.
 
 | Feature | Current | Target | Status | Tests | Limitations |
 |---|---|---|---|---|---|
+| Read-only local backup inventory (Phase 2.5) | `Backup.create` manifests + `BACKUP_DIR` | `features/BackupMigration.tsx` + `backups_list` + `app_info.backupDir` | In Progress | frontend inventory/empty-state/navigation tests; local desktop verification pending | Existing `backups_list` treats unreadable backup directory as empty; inventory only counts manifest entries marked copied |
 | Manual local backup | `Backup.create` l.83 | backup store + history list | Legacy | | No retention (S-6) |
+| Read-only workstation migration scope disclosure | `MIGRATION_FILES`, exclusions and v1 manifest | `features/BackupMigration.tsx` | In Progress | UI scope/exclusion tests; verify copy against legacy format | Static documentation only; no bundle inspection or preview in Phase 2.5 |
 | Export bundle: config always, projects optional | l.141 | `usecases::migration::export` (task, progress) | Fixed-legacy (M-1, S-1, S-2, X-1, G-2) | ported + new tests | |
 | Workspace Root always included | l.144–152 | same | Fixed-legacy (M-1) | `test_workstation_bundle_skips_projects_by_default` | |
 | Git history preserved for selected projects | l.173 | same + remote URL credential scrub | Fixed-legacy (S-1) | | |
