@@ -16,8 +16,8 @@ describe("Developer Toolkit page", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Developer Toolkit" })).toBeInTheDocument();
     expect(screen.getByText("RTK")).toBeInTheDocument();
     expect(screen.getByText("Serena")).toBeInTheDocument();
-    expect(screen.getByText("ccusage")).toBeInTheDocument();
-    expect(screen.getByText("claude-mem")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "ccusage" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "claude-mem" })).toBeInTheDocument();
     expect(screen.getByText("/home/dev/.local/bin/rtk")).toBeInTheDocument();
     expect(screen.getByText("Claude Code, OpenCode")).toBeInTheDocument();
     expect(screen.getByText("Worker healthy")).toBeInTheDocument();
