@@ -5,13 +5,6 @@ import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import type { AgentConfigFile, AgentStatus, Health, Integration } from "../lib/types";
 
-function toneFor(health: Health): "ok" | "attention" | "error" | "info" {
-  if (health === "ok") return "ok";
-  if (health === "error") return "error";
-  if (health === "missing" || health === "attention") return "attention";
-  return "info";
-}
-
 function IntegrationRow({ integration }: { integration: Integration }) {
   return (
     <div className="list-row">
