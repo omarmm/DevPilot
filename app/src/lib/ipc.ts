@@ -101,7 +101,6 @@ export const api = {
   setUiPrefs: (prefs: UiPrefs) => call<void>("ui_prefs_set", { prefs }),
   overview: () => call<OverviewSnapshot>("overview_snapshot"),
   environment: () => call<EnvironmentSnapshot>("environment_snapshot"),
-  installPackages: (packages: string[], upgrade: boolean) => call<number>("environment_install", { packages, upgrade }),
   databases: () => call<DatabaseSnapshot>("databases_snapshot"),
   projects: () => call<ProjectsSnapshot>("projects_snapshot"),
   projectDetails: (path: string) => call<RepoStatus | null>("project_details", { path }),
