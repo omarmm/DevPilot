@@ -1,4 +1,4 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::os::unix::fs::{OpenOptionsExt, MetadataExt};
 use std::path::Path;
@@ -69,7 +69,7 @@ fn read_manifest(path: &Path) -> CoreResult<(Option<usize>, Vec<String>, &'stati
         Err(err) => return Err(err.into()),
     };
 
-    let mut file = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
+    let file = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
         Ok(file) => file,
         Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return Ok((None, vec![], "unreadable")),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok((None, vec![], "missing")),
@@ -178,6 +178,21 @@ mod tests {
         let entries = list(&ctx(dir.path())).unwrap();
         assert_eq!(entries[0].manifest_status, "symlink");
         assert_eq!(entries[0].files, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_a_backup_directory_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let external = dir.path().join("external-backups");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&external).unwrap();
+        let backup_root = AppPaths::new(&home).backup_dir();
+        fs::create_dir_all(backup_root.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&external, &backup_root).unwrap();
+        let err = list(&ctx(&home)).unwrap_err();
+        assert_eq!(err.code, crate::error::ErrorCode::Invalid);
     }
 
     #[test]
