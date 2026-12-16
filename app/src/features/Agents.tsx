@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Bot, ExternalLink, FolderCog, PlugZap } from "lucide-react";
+import { Bot, ExternalLink, PlugZap } from "lucide-react";
 import { Card, Callout, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
