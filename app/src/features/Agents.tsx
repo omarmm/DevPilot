@@ -3,7 +3,7 @@ import { Bot, ExternalLink, PlugZap } from "lucide-react";
 import { Card, Callout, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
-import type { AgentStatus, Health, Integration } from "../lib/types";
+import type { AgentConfigFile, AgentStatus, Health, Integration } from "../lib/types";
 
 function toneFor(health: Health): "ok" | "attention" | "error" | "info" {
   if (health === "ok") return "ok";
@@ -23,6 +23,12 @@ function IntegrationRow({ integration }: { integration: Integration }) {
       <StatusBadge health={integration.health}>{integration.label}</StatusBadge>
     </div>
   );
+}
+
+function configHealth(file: AgentConfigFile): Health {
+  if (file.readable) return "ok";
+  if (file.symlink || file.exists) return "attention";
+  return "missing";
 }
 
 function AgentCard({ agent }: { agent: AgentStatus }) {
@@ -49,6 +55,25 @@ function AgentCard({ agent }: { agent: AgentStatus }) {
           <a className="btn btn-sm" href={agent.docs} target="_blank" rel="noreferrer">
             Documentation <ExternalLink size={13} />
           </a>
+        </div>
+        <div>
+          <div className="section-label">Global configuration files ({agent.configFiles.length})</div>
+          {agent.configFiles.length > 0 ? (
+            <div className="list">
+              {agent.configFiles.map((file) => (
+                <div className="list-row" key={file.path}>
+                  <div className="grow">
+                    <div className="row-title">{file.format}</div>
+                    <div className="mono row-sub selectable">{file.path}</div>
+                    <div className="row-sub">{file.detail}</div>
+                  </div>
+                  <StatusBadge health={configHealth(file)}>{file.label}</StatusBadge>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="card-subtitle">No global configuration location is currently catalogued for this agent.</p>
+          )}
         </div>
         <div>
           <div className="section-label"><PlugZap size={14} /> Detected integrations ({agent.integrations.length})</div>
