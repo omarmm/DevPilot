@@ -1,7 +1,9 @@
 //! Detection of developer-tool integrations inside each agent's configuration.
 //! Config presence is reported as such; it is never claimed as live connectivity.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -21,8 +23,25 @@ pub struct Integration {
     pub path: PathBuf,
 }
 
+const MAX_AGENT_CONFIG_BYTES: u64 = 1024 * 1024;
+
 fn read(path: &Path) -> Option<String> {
-    fs::read_to_string(path).ok()
+    let metadata = fs::symlink_metadata(path).ok()?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MAX_AGENT_CONFIG_BYTES {
+        return None;
+    }
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let current = file.metadata().ok()?;
+    if !current.is_file() || current.len() > MAX_AGENT_CONFIG_BYTES {
+        return None;
+    }
+    let mut contents = String::new();
+    file.take(MAX_AGENT_CONFIG_BYTES + 1).read_to_string(&mut contents).ok()?;
+    (contents.len() as u64 <= MAX_AGENT_CONFIG_BYTES).then_some(contents)
 }
 
 fn json(path: &Path) -> Option<Value> {
@@ -129,7 +148,10 @@ fn claude_mem_claude_code(home: &Path) -> Integration {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() && !file_type.is_symlink() {
                 if entry.file_name() == "claude-mem" {
                     return found("claude", "claude-mem", path, "Plugin directory detected");
                 }
