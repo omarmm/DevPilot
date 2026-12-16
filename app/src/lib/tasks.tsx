@@ -51,8 +51,10 @@ export function TaskProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let disposed = false;
-    void api.tasks().then((initial) => !disposed && setTasks(initial)).catch(() => {});
-    void onTaskUpdate((update) => {
+    let snapshotLoaded = false;
+    const pendingUpdates: TaskUpdate[] = [];
+
+    const applyLiveUpdate = (update: TaskUpdate) => {
       setTasks((all) => applyUpdate(all, update));
       const t = update.task;
       if (t.status === "running") return;
@@ -60,10 +62,37 @@ export function TaskProvider({ children }: { children: ReactNode }) {
       if (t.status === "succeeded") toastRef.current.show("ok", t.title, "Completed successfully.");
       else if (t.status === "cancelled") toastRef.current.show("info", t.title, "Cancelled.");
       else toastRef.current.show("error", t.title, t.error?.message ?? "Failed.");
-    }).then((fn) => {
-      if (disposed) fn();
-      else unlisten = fn;
-    });
+    };
+
+    const receiveUpdate = (update: TaskUpdate) => {
+      if (!snapshotLoaded) pendingUpdates.push(update);
+      else applyLiveUpdate(update);
+    };
+
+    const initialize = async () => {
+      // Subscribe before taking the initial snapshot. Updates received while
+      // the snapshot is in flight are replayed afterward, so a late snapshot
+      // cannot overwrite a newer task event.
+      try {
+        const stop = await onTaskUpdate(receiveUpdate);
+        if (disposed) stop();
+        else unlisten = stop;
+      } catch {
+        // The snapshot remains useful even if event subscription is unavailable.
+      }
+
+      try {
+        const initial = await api.tasks();
+        if (!disposed) setTasks(initial);
+      } catch {
+        // Keep the live event stream available if the initial snapshot fails.
+      }
+
+      snapshotLoaded = true;
+      if (!disposed) pendingUpdates.forEach(applyLiveUpdate);
+    };
+
+    void initialize();
     return () => {
       disposed = true;
       unlisten?.();
