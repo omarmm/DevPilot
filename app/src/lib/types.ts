@@ -333,8 +333,9 @@ export interface ToolkitSnapshot {
 export interface BackupEntry {
   id: string;
   path: string;
-  files: number;
+  files: number | null;
   items: string[];
+  manifestStatus: "valid" | "missing" | "invalid" | "unreadable" | "symlink" | "tooLarge";
 }
 
 export type TaskStatus = "running" | "succeeded" | "failed" | "cancelled";
