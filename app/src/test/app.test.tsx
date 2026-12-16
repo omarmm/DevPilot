@@ -96,6 +96,15 @@ describe("DevPilot shell", () => {
     expect((await screen.findAllByText("api-gateway")).length).toBeGreaterThan(0);
   });
 
+  it("shows the migrated Developer Toolkit page instead of the pending placeholder", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Toolkit/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Developer Toolkit" })).toBeInTheDocument();
+    expect(screen.queryByText("Moving to the new DevPilot")).not.toBeInTheDocument();
+    expect(screen.getByText("RTK")).toBeInTheDocument();
+  });
+
   it("shows the migrated AI Agents page instead of the pending placeholder", async () => {
     const user = userEvent.setup();
     render(<App />);
