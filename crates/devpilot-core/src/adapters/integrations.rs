@@ -30,7 +30,7 @@ fn read(path: &Path) -> Option<String> {
     if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MAX_AGENT_CONFIG_BYTES {
         return None;
     }
-    let mut file = OpenOptions::new()
+    let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
