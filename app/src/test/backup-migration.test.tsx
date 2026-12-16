@@ -15,7 +15,7 @@ describe("Backup & Migration discovery", () => {
     render(<BackupMigration />);
     expect(await screen.findByRole("heading", { level: 1, name: "Backup & Migration" })).toBeInTheDocument();
     expect(screen.getByText("Local safety backups")).toBeInTheDocument();
-    expect(screen.getByText(/2026/)).toBeInTheDocument();
+    expect(screen.getByText("Latest backup")).toBeInTheDocument();
     expect(screen.getByText("/home/dev/.local/share/linux-work-setup/backups")).toBeInTheDocument();
     expect(screen.getByText(/20261214-091522-118204/)).toBeInTheDocument();
   });
