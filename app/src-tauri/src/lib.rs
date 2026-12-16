@@ -66,7 +66,6 @@ pub fn run() {
             commands::ui_prefs_set,
             commands::overview_snapshot,
             commands::environment_snapshot,
-            commands::environment_install,
             commands::databases_snapshot,
             commands::projects_snapshot,
             commands::project_details,
