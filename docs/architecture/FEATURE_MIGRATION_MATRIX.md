@@ -85,7 +85,8 @@ Line references point to `linux_work_setup.py` at `356228c`.
 
 | Feature | Current | Target | Status | Tests | Limitations |
 |---|---|---|---|---|---|
-| Read-only local backup inventory (Phase 2.5) | `Backup.create` manifests + `BACKUP_DIR` | `features/BackupMigration.tsx` + `backups_list` + `app_info.backupDir` | In Progress | frontend inventory/empty-state/navigation tests; local desktop verification pending | Existing `backups_list` treats unreadable backup directory as empty; inventory only counts manifest entries marked copied |
+| Read-only local backup inventory (Phase 2.5) | `Backup.create` manifests + `BACKUP_DIR` | `features/BackupMigration.tsx` + `backups_list` + `app_info.backupDir` | In Progress | frontend inventory/empty-state/navigation tests; core tests for missing directory, invalid manifests, symlinks and filesystem errors; desktop verification pending | Unknown manifest counts are represented as unknown, not zero; unreadable backup root is surfaced as an error |
+| Manually delete selected old backup (user-requested) | Existing backup manifests under `BACKUP_DIR` | Phase 3 explicit delete action + confirmation | Legacy | path-boundary, symlink, latest-backup confirmation, permission and partial-failure tests | No automatic retention; requirements in `BACKUP_RETENTION_AND_DELETION.md`; deferred until Phase 3 |
 | Manual local backup | `Backup.create` l.83 | backup store + history list | Legacy | | No retention (S-6) |
 | Read-only workstation migration scope disclosure | `MIGRATION_FILES`, exclusions and v1 manifest | `features/BackupMigration.tsx` | In Progress | UI scope/exclusion tests; verify copy against legacy format | Static documentation only; no bundle inspection or preview in Phase 2.5 |
 | Export bundle: config always, projects optional | l.141 | `usecases::migration::export` (task, progress) | Fixed-legacy (M-1, S-1, S-2, X-1, G-2) | ported + new tests | |
