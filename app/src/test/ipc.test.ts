@@ -8,6 +8,13 @@ describe("backend resolution", () => {
     expect(a).toBe(b);
     expect(a.native).toBe(false);
   });
+  it("does not expose package installation in read-only discovery", async () => {
+    setBackend(null);
+    const backend = await getBackend();
+    await expect(backend.invoke("environment_install", { packages: ["git"], upgrade: false }))
+      .rejects.toMatchObject({ code: "unsupported" });
+  });
+
 });
 
 describe("AppError.from", () => {
