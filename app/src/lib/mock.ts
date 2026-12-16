@@ -11,9 +11,6 @@ import type {
   OverviewSnapshot,
   ProjectsSnapshot,
   SshDiagnosticsSnapshot,
-  TaskHeader,
-  TaskSnapshot,
-  TaskUpdate,
   ToolkitSnapshot,
 } from "./types";
 
@@ -207,30 +204,7 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function createMockBackend(options: { latency?: number } = {}): Backend {
   const latency = options.latency ?? 250;
   const listeners = new Map<string, Set<(p: unknown) => void>>();
-  const tasks: TaskSnapshot[] = [];
-  let nextId = 1;
-
-  const emit = (update: TaskUpdate) => listeners.get("task://update")?.forEach((h) => h(update));
-  const runFakeTask = (title: string, kind: string, steps: string[]) => {
-    const id = nextId++;
-    const header: TaskHeader = { id, title, kind, resource: kind, status: "running", progress: null, message: "Waiting for administrator authorization…", startedMs: Date.now(), finishedMs: null, error: null, result: null };
-    const snap: TaskSnapshot = { ...header, log: [] };
-    tasks.unshift(snap);
-    emit({ task: header, lines: [] });
-    steps.forEach((line, i) => {
-      setTimeout(() => {
-        snap.log.push(line);
-        snap.message = "Running APT…";
-        snap.progress = (i + 1) / (steps.length + 1);
-        emit({ task: { ...snap }, lines: [line] });
-      }, 350 * (i + 1));
-    });
-    setTimeout(() => {
-      Object.assign(snap, { status: "succeeded", progress: 1, finishedMs: Date.now(), message: null, result: {} });
-      emit({ task: { ...snap }, lines: [] });
-    }, 350 * (steps.length + 2));
-    return id;
-  };
+  const listeners = new Map<string, Set<(p: unknown) => void>>();
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     app_info: () => ({ version: "0.6.0-alpha.1", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
@@ -238,15 +212,6 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     ui_prefs_set: () => null,
     overview_snapshot: () => overview,
     environment_snapshot: () => sampleEnvironment,
-    environment_install: (args) => {
-      const packages = args.packages as string[];
-      return runFakeTask(`${args.upgrade ? "Update" : "Install"} ${packages.length === 1 ? packages[0] : `${packages.length} packages`}`, "apt", [
-        `$ pkexec apt-get install -y ${args.upgrade ? "--only-upgrade " : ""}${packages.join(" ")}`,
-        "Reading package lists...",
-        "Building dependency tree...",
-        ...packages.map((p) => `Setting up ${p} ...`),
-      ]);
-    },
     databases_snapshot: () => databases,
     projects_snapshot: () => projects,
     project_details: () => ({ branch: "main", upstream: "origin/main", ahead: 1, behind: 0, changed: 3, untracked: 1, userName: "Dev Example", userEmail: "dev@company.example" }),
@@ -255,7 +220,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     agents_snapshot: () => agents,
     toolkit_snapshot: () => toolkit,
     backups_list: () => backups,
-    tasks_list: () => tasks,
+    tasks_list: () => [],
     task_cancel: () => null,
     open_path: () => null,
   };
