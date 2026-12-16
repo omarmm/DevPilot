@@ -1,4 +1,4 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -217,7 +217,7 @@ mod tests {
     use super::*;
     use crate::paths::AppPaths;
     use crate::process::FakeRunner;
-    use crate::tasks::TaskManager;
+    use crate::tasks::{NullSink, TaskManager};
     use std::sync::Arc;
 
     #[test]
@@ -256,9 +256,9 @@ mod tests {
     fn snapshot_includes_agent_config_inventory() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = Ctx {
-            runner: Arc::new(FakeRunner::default()),
+            runner: Arc::new(FakeRunner::new()),
             paths: AppPaths::new(dir.path()),
-            tasks: TaskManager::default(),
+            tasks: TaskManager::new(Arc::new(NullSink)),
         };
         let snapshot = snapshot(&ctx);
         assert_eq!(snapshot.agents.len(), catalog::AGENTS.len());
