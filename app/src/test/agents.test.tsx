@@ -20,6 +20,8 @@ describe("AI Agents page", () => {
     expect(screen.getByText("GitHub Copilot CLI")).toBeInTheDocument();
     expect(screen.getByText("/home/dev/.local/bin/claude")).toBeInTheDocument();
     expect(screen.getByText("2.1.0 (Claude Code)")).toBeInTheDocument();
+    expect(screen.getByText("/home/dev/.claude/settings.json")).toBeInTheDocument();
+    expect(screen.getByText("/home/dev/.codex/config.toml")).toBeInTheDocument();
     expect(screen.getAllByText("Configured").length).toBeGreaterThan(0);
     expect(screen.getByText(/does not prove that an MCP server is running/)).toBeInTheDocument();
   });
