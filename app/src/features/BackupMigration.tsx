@@ -29,7 +29,7 @@ export function BackupMigration() {
         <>
           <div className="stats">
             <div className="card stat"><div className="stat-value">{backups.data.length}</div><div className="stat-label">Local safety backups</div></div>
-            <div className="card stat"><div className="stat-value">{backups.data.reduce((sum, item) => sum + item.files, 0)}</div><div className="stat-label">Recorded files</div></div>
+            <div className="card stat"><div className="stat-value">{backups.data.reduce((sum, item) => sum + (item.files ?? 0), 0)}</div><div className="stat-label">Recorded files in readable manifests</div></div>
             <div className="card stat"><div className="stat-value">{latest ? formatBackupDate(latest.id) : "—"}</div><div className="stat-label">Latest backup</div></div>
             <div className="card stat"><div className="stat-value">v1</div><div className="stat-label">Migration bundle format</div></div>
           </div>
@@ -54,7 +54,7 @@ export function BackupMigration() {
                     <div className="list-icon"><Archive size={16} /></div>
                     <div className="grow" style={{ minWidth: 0 }}>
                       <div className="row-title">{formatBackupDate(backup.id)}</div>
-                      <div className="row-sub">{backup.files} recorded files · {backup.items.length ? backup.items.join(", ") : "Manifest has no copied file entries"}</div>
+                      <div className="row-sub">{backup.files === null ? "File count unknown" : `${backup.files} recorded files`} · {backup.manifestStatus === "valid" ? (backup.items.length ? backup.items.join(", ") : "No copied file entries") : `Manifest ${backup.manifestStatus}`}</div>
                       <div className="row-sub mono selectable">{backup.path}</div>
                     </div>
                   </div>
