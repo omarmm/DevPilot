@@ -274,6 +274,17 @@ export interface Integration {
   path: string;
 }
 
+export interface AgentConfigFile {
+  path: string;
+  format: string;
+  exists: boolean;
+  readable: boolean;
+  symlink: boolean;
+  sizeBytes: number | null;
+  label: string;
+  detail: string;
+}
+
 export interface AgentStatus {
   id: string;
   name: string;
@@ -285,6 +296,7 @@ export interface AgentStatus {
   binary: BinaryInfo;
   health: Health;
   label: string;
+  configFiles: AgentConfigFile[];
   integrations: Integration[];
 }
 
