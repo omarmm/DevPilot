@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Moon, RefreshCw, Sun } from "lucide-react";
+import { Agents } from "./features/Agents";
 import { Databases } from "./features/Databases";
 import { Environment } from "./features/Environment";
 import { GitSsh } from "./features/GitSsh";
@@ -18,7 +19,7 @@ import { CommandPalette, type PaletteCommand } from "./shell/CommandPalette";
 import { SECTIONS, sectionById } from "./shell/sections";
 import { Sidebar } from "./shell/Sidebar";
 
-const IMPLEMENTED: SectionId[] = ["overview", "environment", "databases", "projects", "git", "settings"];
+const IMPLEMENTED: SectionId[] = ["overview", "environment", "databases", "projects", "git", "agents", "settings"];
 
 function Shell() {
   const [section, setSection] = useState<SectionId>("overview");
@@ -97,6 +98,7 @@ function Shell() {
             {section === "databases" && <Databases />}
             {section === "projects" && <Projects />}
             {section === "git" && <GitSsh />}
+            {section === "agents" && <Agents />}
             {section === "settings" && <Settings theme={theme} onTheme={chooseTheme} />}
             {!IMPLEMENTED.includes(section) && <Pending section={def} />}
           </div>
