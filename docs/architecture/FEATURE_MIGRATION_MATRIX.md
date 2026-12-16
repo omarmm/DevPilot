@@ -12,7 +12,7 @@ Line references point to `linux_work_setup.py` at `356228c`.
 |---|---|---|---|---|---|
 | Package groups catalogue | `GROUPS` l.22 | `core::catalog::packages` | Ported | catalogue snapshot | APT only |
 | Package status (installed / missing / update) | `installed_state` l.245, 2 procs per pkg, UI thread | `adapters::apt::status_many`: one `dpkg-query` + one `apt-cache policy` | Ported | parser tests on captured output | Depends on the apt cache being fresh |
-| Install missing / update selected | `install`/`_apt` l.1409 | `usecases::environment::install` → task, `apt` resource lock | Ported | argv builder test; fake-runner task test | No `apt update` first (unchanged; documented) |
+| Install missing / update selected | `install`/`_apt` l.1409 | Phase 3 action layer (`usecases::environment::install` → task) | Legacy | Phase 3: argv builder + fake-runner task tests | Intentionally not exposed by the Tauri IPC or UI during Phase 2 read-only discovery |
 
 ## Databases
 
@@ -85,7 +85,7 @@ Line references point to `linux_work_setup.py` at `356228c`.
 
 | Feature | Current | Target | Status | Tests | Limitations |
 |---|---|---|---|---|---|
-| Read-only local backup inventory (Phase 2.5) | `Backup.create` manifests + `BACKUP_DIR` | `features/BackupMigration.tsx` + `backups_list` + `app_info.backupDir` | In Progress | frontend inventory/empty-state/navigation tests; core tests for missing directory, invalid manifests, symlinks and filesystem errors; desktop verification pending | Unknown manifest counts are represented as unknown, not zero; unreadable backup root is surfaced as an error |
+| Read-only local backup inventory (Phase 2.5) | `Backup.create` manifests + `BACKUP_DIR` | `features/BackupMigration.tsx` + `backups_list` + `app_info.backupDir` | Verified | frontend inventory/empty-state/navigation tests; core tests for missing directory, invalid manifests, symlinks and filesystem errors; desktop verification confirmed by user | Unknown manifest counts are represented as unknown, not zero; unreadable backup root is surfaced as an error |
 | Manually delete selected old backup (user-requested) | Existing backup manifests under `BACKUP_DIR` | Phase 3 explicit delete action + confirmation | Legacy | path-boundary, symlink, latest-backup confirmation, permission and partial-failure tests | No automatic retention; requirements in `BACKUP_RETENTION_AND_DELETION.md`; deferred until Phase 3 |
 | Manual local backup | `Backup.create` l.83 | backup store + history list | Legacy | | No retention (S-6) |
 | Read-only workstation migration scope disclosure | `MIGRATION_FILES`, exclusions and v1 manifest | `features/BackupMigration.tsx` | In Progress | UI scope/exclusion tests; verify copy against legacy format | Static documentation only; no bundle inspection or preview in Phase 2.5 |
