@@ -36,7 +36,8 @@ pub const PACKAGE_GROUPS: &[PackageGroup] = &[
         name: "PHP / Laravel",
         description: "PHP runtime, common extensions and Composer.",
         packages: &[
-            "php",
+            // php-cli is the installable runtime package; the generic "php"
+            // metapackage is not installed on every Debian/Ubuntu system.
             "php-cli",
             "php-common",
             "php-mysql",
@@ -69,7 +70,8 @@ pub const PACKAGE_GROUPS: &[PackageGroup] = &[
         id: "db-clients",
         name: "Database clients",
         description: "Command-line clients for MySQL, SQLite and PostgreSQL.",
-        packages: &["mysql-client", "sqlite3", "postgresql-client"],
+        packages: &[// Ubuntu installs the default client through this metapackage.
+            "default-mysql-client", "sqlite3", "postgresql-client"],
     },
     PackageGroup {
         id: "docker",
@@ -351,7 +353,17 @@ mod tests {
     }
 
     #[test]
-    fn legacy_package_catalogue_is_preserved() {
-        assert_eq!(all_packages().len(), 32);
+    fn environment_catalogue_uses_installable_runtime_and_client_packages() {
+        let php = PACKAGE_GROUPS.iter().find(|g| g.id == "php").unwrap();
+        assert!(php.packages.contains(&"php-cli"));
+        assert!(!php.packages.contains(&"php"));
+        let clients = PACKAGE_GROUPS.iter().find(|g| g.id == "db-clients").unwrap();
+        assert!(clients.packages.contains(&"default-mysql-client"));
+        assert!(!clients.packages.contains(&"mysql-client"));
+    }
+
+    #[test]
+    fn package_catalogue_has_expected_unique_entries() {
+        assert_eq!(all_packages().len(), 31);
     }
 }
