@@ -29,6 +29,14 @@ describe("Backup & Migration discovery", () => {
     expect(screen.queryByRole("button", { name: /create backup|export|import|restore/i })).not.toBeInTheDocument();
   });
 
+  it("documents manual old-backup deletion as planned, not active", async () => {
+    render(<BackupMigration />);
+    await screen.findByRole("heading", { level: 1, name: "Backup & Migration" });
+    expect(screen.getByText("Backup retention")).toBeInTheDocument();
+    expect(screen.getByText(/manually delete selected old safety backups/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /delete backup/i })).not.toBeInTheDocument();
+  });
+
   it("shows an empty state when no local backups are recorded", async () => {
     const backend = createMockBackend({ latency: 0 });
     setBackend({
