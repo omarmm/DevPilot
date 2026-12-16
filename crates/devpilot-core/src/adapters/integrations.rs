@@ -334,6 +334,30 @@ mod tests {
         ));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn does_not_follow_symlinked_agent_settings() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let outside = dir.path().join("outside.json");
+        fs::write(&outside, r#"{"hooks":{"PreToolUse":[{"command":"rtk hook claude"}]}}"#).unwrap();
+        fs::create_dir_all(home.join(".claude")).unwrap();
+        symlink(&outside, home.join(".claude/settings.json")).unwrap();
+
+        let found = detect(home);
+        let rtk = found.iter().find(|i| i.agent == "claude" && i.tool == "rtk").unwrap();
+        assert_eq!(rtk.health, Health::Missing);
+    }
+
+    #[test]
+    fn ignores_oversized_agent_config_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, " ".repeat((MAX_AGENT_CONFIG_BYTES + 1) as usize)).unwrap();
+        assert!(read(&path).is_none());
+    }
+
     #[test]
     fn detects_integrations_across_agents() {
         let dir = tempfile::tempdir().unwrap();
