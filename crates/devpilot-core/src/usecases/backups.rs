@@ -28,7 +28,7 @@ pub struct BackupEntry {
 /// surfaced so the UI cannot mistake permission or filesystem failures for no backups.
 pub fn list(ctx: &Ctx) -> CoreResult<Vec<BackupEntry>> {
     let dir = ctx.paths.backup_dir();
-    let dir_meta = match fs::symlink_metadata(&dir) {
+    match fs::symlink_metadata(&dir) {
         Ok(meta) if meta.file_type().is_symlink() => {
             return Err(CoreError::invalid("The backup directory is a symbolic link and was not followed."));
         }
@@ -38,8 +38,7 @@ pub fn list(ctx: &Ctx) -> CoreResult<Vec<BackupEntry>> {
         Ok(_) => {}
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
         Err(err) => return Err(err.into()),
-    };
-    let _ = dir_meta;
+    }
 
     let entries = fs::read_dir(&dir)?;
     let mut out = Vec::new();
@@ -170,8 +169,6 @@ mod tests {
         fs::create_dir_all(&external).unwrap();
         fs::write(external.join("manifest.json"), r#"{"items":[{"path":"secret","copied":true}]}"#).unwrap();
         let backup_root = AppPaths::new(dir.path()).backup_dir();
-        std::os::unix::fs::symlink(&external, backup_root.parent().unwrap().join("backups-link")).ok();
-
         let backup = backup_root.join("20261202-link-manifest");
         fs::create_dir_all(&backup).unwrap();
         std::os::unix::fs::symlink(external.join("manifest.json"), backup.join("manifest.json")).unwrap();
