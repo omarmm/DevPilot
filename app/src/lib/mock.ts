@@ -204,7 +204,6 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function createMockBackend(options: { latency?: number } = {}): Backend {
   const latency = options.latency ?? 250;
   const listeners = new Map<string, Set<(p: unknown) => void>>();
-  const listeners = new Map<string, Set<(p: unknown) => void>>();
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     app_info: () => ({ version: "0.6.0-alpha.1", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
