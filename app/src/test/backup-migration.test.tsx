@@ -25,13 +25,28 @@ describe("Backup & Migration discovery", () => {
     expect(screen.getByText(/20261214-091522-118204/)).toBeInTheDocument();
   });
 
-  it("documents migration scope, exclusions and read-only boundary", async () => {
+  it("documents migration scope and exclusions", async () => {
     render(<BackupMigration />);
     await screen.findByRole("heading", { level: 1, name: "Backup & Migration" });
     expect(screen.getByText("Project folders — opt-in")).toBeInTheDocument();
     expect(screen.getByText(/Private SSH keys, credential stores and tokens/)).toBeInTheDocument();
-    expect(screen.getByText(/no backup, export, import or restore is performed here/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /create backup|export|import|restore/i })).not.toBeInTheDocument();
+  });
+
+  it("previews a bundle and restores only after confirmation", async () => {
+    const calls: string[] = [];
+    const base = createMockBackend({ latency: 0 });
+    setBackend({ ...base, invoke: <T,>(command: string, args?: Record<string, unknown>) => {
+      calls.push(command);
+      return base.invoke<T>(command, args);
+    } });
+    const user = userEvent.setup();
+    render(<BackupMigration />);
+    await user.click(await screen.findByRole("button", { name: "Import bundle" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/Project api: 12 files/)).toBeInTheDocument();
+    expect(calls).not.toContain("migration_import");
+    await user.click(within(dialog).getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(calls).toContain("migration_import"));
   });
 
   it("deletes only the chosen older backup after confirmation", async () => {

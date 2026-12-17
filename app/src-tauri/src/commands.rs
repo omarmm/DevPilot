@@ -373,6 +373,39 @@ pub async fn usage_report(
 }
 
 #[tauri::command]
+pub async fn backups_create(state: State<'_, AppState>) -> CoreResult<String> {
+    blocking(&state, move |ctx| {
+        usecases::backups::create(&ctx, &[]).map(|p| p.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn migration_export(
+    state: State<'_, AppState>,
+    destination: String,
+    include_workspaces: bool,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::migration::export(&ctx, &destination, include_workspaces)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn migration_inspect(
+    state: State<'_, AppState>,
+    path: String,
+) -> CoreResult<usecases::migration::BundlePreview> {
+    blocking(&state, move |ctx| usecases::migration::inspect(&ctx, &path)).await
+}
+
+#[tauri::command]
+pub async fn migration_import(state: State<'_, AppState>, path: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| usecases::migration::restore(&ctx, &path)).await
+}
+
+#[tauri::command]
 pub fn tasks_list(state: State<'_, AppState>) -> Vec<TaskSnapshot> {
     state.ctx.tasks.list()
 }

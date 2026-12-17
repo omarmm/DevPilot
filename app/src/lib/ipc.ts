@@ -2,6 +2,7 @@ import type {
   AgentsSnapshot,
   AppInfo,
   BackupEntry,
+  BundlePreview,
   ClaudeMemAction,
   SerenaAction,
   UsageReport,
@@ -141,6 +142,21 @@ export const api = {
   configureRtk: (client: string) => call<number>("rtk_configure", { client }),
   serenaOpencode: (action: SerenaAction) => call<void>("serena_opencode", { action }),
   usageReport: (kind: string) => call<UsageReport>("usage_report", { kind }),
+  createBackup: () => call<string>("backups_create"),
+  exportBundle: (destination: string, includeWorkspaces: boolean) => call<number>("migration_export", { destination, includeWorkspaces }),
+  inspectBundle: (path: string) => call<BundlePreview>("migration_inspect", { path }),
+  importBundle: (path: string) => call<number>("migration_import", { path }),
+  /** Native save dialog. Outside the desktop app the suggested path is used. */
+  async chooseSavePath(suggested: string): Promise<string | null> {
+    if (!isNative()) return suggested;
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    return save({ defaultPath: suggested, filters: [{ name: "DevPilot workstation backup", extensions: ["zip"] }] });
+  },
+  async chooseBundle(): Promise<string | null> {
+    if (!isNative()) return "/home/dev/devpilot-workstation.devpilot.zip";
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    return open({ multiple: false, directory: false, filters: [{ name: "DevPilot workstation backup", extensions: ["zip"] }] });
+  },
   tasks: () => call<TaskSnapshot[]>("tasks_list"),
   cancelTask: (id: number) => call<void>("task_cancel", { id }),
   openPath: (path: string) => call<void>("open_path", { path }),

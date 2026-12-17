@@ -14,6 +14,7 @@ pub mod databases;
 pub mod environment;
 pub mod git;
 pub mod git_actions;
+pub mod migration;
 pub mod overview;
 pub mod project_actions;
 pub mod projects;

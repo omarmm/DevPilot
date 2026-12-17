@@ -140,6 +140,20 @@ const SAFETY_TARGETS: &[&str] = &[
     ".config/linux-work-setup/config.json",
 ];
 
+/// Current local time in ISO 8601, for bundle manifests.
+pub(crate) fn created_at() -> String {
+    let id = timestamp_id();
+    format!(
+        "{}-{}-{}T{}:{}:{}",
+        &id[0..4],
+        &id[4..6],
+        &id[6..8],
+        &id[9..11],
+        &id[11..13],
+        &id[13..15]
+    )
+}
+
 /// Local time as `%Y%m%d-%H%M%S-%f`, the classic app's backup directory name.
 fn timestamp_id() -> String {
     let now = std::time::SystemTime::now()

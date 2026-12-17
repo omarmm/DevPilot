@@ -1,5 +1,6 @@
 import { Archive, FolderOpen, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useAction, useFormDialog, useTaskBusy } from "../components/actions";
 import { Button, Callout, Card, Dialog, EmptyState, ErrorState, PageHeader, RefreshButton, SkeletonRows, TaskInline } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
@@ -72,14 +73,78 @@ export function BackupMigration() {
     else setTaskId(id);
   };
 
+  const { busy, run } = useAction();
+  const form = useFormDialog();
+  const migrating = useTaskBusy("migration", "backup") || busy;
+  const [bundleTask, setBundleTask] = useState<number | null>(null);
+
+  const startBundleTask = async (start: () => Promise<number>) => {
+    const id = await tasks.start(start);
+    if (id !== null) setBundleTask(id);
+  };
+  const createBackup = () => void run(() => api.createBackup(), "Safety backup created.", ["backups"]);
+  const exportBundle = () =>
+    form.open({
+      title: "Export workstation bundle",
+      description: "Private SSH keys, tokens and .env files are never included. You choose where to save next.",
+      fields: [{ name: "projects", label: "Include project folders under the workspace root", type: "checkbox" }],
+      submitLabel: "Choose location",
+      onSubmit: (v) =>
+        void run(async () => {
+          const stamp = new Date().toISOString().slice(0, 10);
+          const path = await api.chooseSavePath(`${info.data?.home ?? ""}/devpilot-workstation-${stamp}.devpilot.zip`);
+          if (path) await startBundleTask(() => api.exportBundle(path, v.projects === true));
+        }),
+    });
+  const importBundle = () =>
+    void run(async () => {
+      const path = await api.chooseBundle();
+      if (!path) return;
+      const preview = await api.inspectBundle(path);
+      form.open({
+        title: "Restore this bundle?",
+        danger: true,
+        description: (
+          <>
+            From {preview.sourceHome || "an unknown machine"}, created {preview.createdAt || "at an unknown time"}. Every file that
+            will be overwritten is backed up first, and secrets already on this machine are kept.
+            <ul className="warning-list">
+              {preview.config.map((file) => (
+                <li key={file} className="mono">{file}</li>
+              ))}
+              {preview.projects.map((project) => (
+                <li key={project.name}>
+                  Project {project.name}: {project.files} files
+                </li>
+              ))}
+            </ul>
+            {preview.workspaceRoot && <>Projects are restored into {preview.workspaceRoot}. </>}
+            {preview.ignored.length > 0 && <>Not restored (outside the bundle format): {preview.ignored.join(", ")}. </>}
+            Only import bundles you made yourself.
+          </>
+        ),
+        submitLabel: "Restore",
+        onSubmit: () => void startBundleTask(() => api.importBundle(path)),
+      });
+    });
+
   return (
     <>
+      {form.dialog}
       <PageHeader
         title="Backup & Migration"
-        description="Review existing safety backups, delete old ones, and see what the workstation migration format includes. No backup, export, import or restore is performed here."
-        actions={<RefreshButton onClick={() => void backups.refresh()} refreshing={backups.refreshing || backups.loading} />}
+        description="Create and delete safety backups, and move your setup to another machine."
+        actions={
+          <div className="action-row">
+            <Button onClick={createBackup} disabled={migrating}>Create backup now</Button>
+            <Button onClick={exportBundle} disabled={migrating}>Export bundle</Button>
+            <Button onClick={importBundle} disabled={migrating}>Import bundle</Button>
+            <RefreshButton onClick={() => void backups.refresh()} refreshing={backups.refreshing || backups.loading} />
+          </div>
+        }
       />
       {backups.error && <ErrorState error={backups.error} onRetry={() => void backups.refresh()} />}
+      <TaskInline task={tasks.byId(bundleTask)} />
       {backups.loading && <Card><SkeletonRows rows={3} /></Card>}
       {backups.data && (
         <>
@@ -132,8 +197,8 @@ export function BackupMigration() {
       <Callout tone="attention" title="Items not included in a portable migration">
         Private SSH keys, credential stores and tokens, .env files, shell startup files, database data directories, installed OS packages and binaries are excluded. Private SSH keys must be transferred separately and securely.
       </Callout>
-      <Callout tone="info" title="Not available yet">
-        Bundle preview, export, import, restore, safety-backup creation and conflict resolution are not implemented yet. DevPilot never deletes backups automatically.
+      <Callout tone="info" title="Restoring a single safety backup">
+        Safety backups are plain copies with a manifest; restoring one is done by hand from the backup folder. DevPilot never deletes backups automatically.
       </Callout>
       {selected && (
         <DeleteBackupDialog

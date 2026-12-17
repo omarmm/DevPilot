@@ -160,6 +160,15 @@ export interface UsageReport {
   } | null;
 }
 
+export interface BundlePreview {
+  sourceHome: string;
+  createdAt: string;
+  config: string[];
+  projects: { name: string; files: number }[];
+  workspaceRoot: string | null;
+  ignored: string[];
+}
+
 export interface AuthStatus {
   health: Health;
   label: string;
