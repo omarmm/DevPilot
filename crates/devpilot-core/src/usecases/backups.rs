@@ -1,6 +1,6 @@
 use std::fs::{self, OpenOptions};
 use std::io::Read;
-use std::os::unix::fs::{OpenOptionsExt, MetadataExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 use serde::Serialize;
@@ -30,10 +30,14 @@ pub fn list(ctx: &Ctx) -> CoreResult<Vec<BackupEntry>> {
     let dir = ctx.paths.backup_dir();
     match fs::symlink_metadata(&dir) {
         Ok(meta) if meta.file_type().is_symlink() => {
-            return Err(CoreError::invalid("The backup directory is a symbolic link and was not followed."));
+            return Err(CoreError::invalid(
+                "The backup directory is a symbolic link and was not followed.",
+            ));
         }
         Ok(meta) if !meta.is_dir() => {
-            return Err(CoreError::invalid("The backup location exists but is not a directory."));
+            return Err(CoreError::invalid(
+                "The backup location exists but is not a directory.",
+            ));
         }
         Ok(_) => {}
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
@@ -51,7 +55,13 @@ pub fn list(ctx: &Ctx) -> CoreResult<Vec<BackupEntry>> {
         let id = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
         let (files, items, manifest_status) = read_manifest(&path.join("manifest.json"))?;
-        out.push(BackupEntry { id, path: path.to_string_lossy().into_owned(), files, items, manifest_status });
+        out.push(BackupEntry {
+            id,
+            path: path.to_string_lossy().into_owned(),
+            files,
+            items,
+            manifest_status,
+        });
     }
     out.sort_by(|a, b| b.id.cmp(&a.id));
     Ok(out)
@@ -63,16 +73,30 @@ fn read_manifest(path: &Path) -> CoreResult<(Option<usize>, Vec<String>, &'stati
         Ok(meta) if !meta.is_file() => return Ok((None, vec![], "invalid")),
         Ok(meta) if meta.len() > MAX_MANIFEST_BYTES => return Ok((None, vec![], "tooLarge")),
         Ok(meta) => meta,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok((None, vec![], "missing")),
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return Ok((None, vec![], "unreadable")),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((None, vec![], "missing"));
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Ok((None, vec![], "unreadable"));
+        }
         Err(err) => return Err(err.into()),
     };
 
-    let file = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
+    let file = match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    {
         Ok(file) => file,
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => return Ok((None, vec![], "unreadable")),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok((None, vec![], "missing")),
-        Err(err) if err.kind() == std::io::ErrorKind::InvalidInput => return Ok((None, vec![], "symlink")),
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            return Ok((None, vec![], "unreadable"));
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((None, vec![], "missing"));
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidInput => {
+            return Ok((None, vec![], "symlink"));
+        }
         Err(err) => return Err(err.into()),
     };
     let opened = file.metadata()?;
@@ -83,7 +107,8 @@ fn read_manifest(path: &Path) -> CoreResult<(Option<usize>, Vec<String>, &'stati
         return Ok((None, vec![], "tooLarge"));
     }
     let mut text = String::new();
-    file.take(MAX_MANIFEST_BYTES + 1).read_to_string(&mut text)?;
+    file.take(MAX_MANIFEST_BYTES + 1)
+        .read_to_string(&mut text)?;
     if text.len() as u64 > MAX_MANIFEST_BYTES {
         return Ok((None, vec![], "tooLarge"));
     }
@@ -133,7 +158,11 @@ mod tests {
         let new = backups.join("20261202-010101-000001");
         fs::create_dir_all(&old).unwrap();
         fs::create_dir_all(&new).unwrap();
-        fs::write(old.join("manifest.json"), r#"{"items":[{"path":".bashrc","copied":true}]}"#).unwrap();
+        fs::write(
+            old.join("manifest.json"),
+            r#"{"items":[{"path":".bashrc","copied":true}]}"#,
+        )
+        .unwrap();
         fs::write(new.join("manifest.json"), r#"{"items":[{"path":".gitconfig","copied":true},{"path":".ssh/config","copied":false},{"path":".bashrc","copied":true}]}"#).unwrap();
 
         let entries = list(&ctx(dir.path())).unwrap();
@@ -167,11 +196,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let external = dir.path().join("external");
         fs::create_dir_all(&external).unwrap();
-        fs::write(external.join("manifest.json"), r#"{"items":[{"path":"secret","copied":true}]}"#).unwrap();
+        fs::write(
+            external.join("manifest.json"),
+            r#"{"items":[{"path":"secret","copied":true}]}"#,
+        )
+        .unwrap();
         let backup_root = AppPaths::new(dir.path()).backup_dir();
         let backup = backup_root.join("20261202-link-manifest");
         fs::create_dir_all(&backup).unwrap();
-        std::os::unix::fs::symlink(external.join("manifest.json"), backup.join("manifest.json")).unwrap();
+        std::os::unix::fs::symlink(external.join("manifest.json"), backup.join("manifest.json"))
+            .unwrap();
         let entries = list(&ctx(dir.path())).unwrap();
         assert_eq!(entries[0].manifest_status, "symlink");
         assert_eq!(entries[0].files, None);

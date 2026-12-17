@@ -101,7 +101,9 @@ fn inspect_config(home: &Path, relative: &str, format: &'static str) -> AgentCon
     match opened {
         Ok(file) => {
             let current = file.metadata().ok();
-            let safe = current.as_ref().is_some_and(|m| m.is_file() && m.len() <= MAX_CONFIG_METADATA_BYTES);
+            let safe = current
+                .as_ref()
+                .is_some_and(|m| m.is_file() && m.len() <= MAX_CONFIG_METADATA_BYTES);
             AgentConfigFile {
                 path,
                 format,
@@ -109,7 +111,11 @@ fn inspect_config(home: &Path, relative: &str, format: &'static str) -> AgentCon
                 readable: safe,
                 symlink: false,
                 size_bytes: current.map(|m| m.len()),
-                label: if safe { "Readable" } else { "Changed or unsupported" },
+                label: if safe {
+                    "Readable"
+                } else {
+                    "Changed or unsupported"
+                },
                 detail: if safe {
                     "File metadata is readable; configuration contents are not exposed."
                 } else {
@@ -142,10 +148,7 @@ fn inspect_config(home: &Path, relative: &str, format: &'static str) -> AgentCon
 
 fn config_files(home: &Path, agent_id: &str) -> Vec<AgentConfigFile> {
     let locations: &[(&str, &str)] = match agent_id {
-        "claude" => &[
-            (".claude/settings.json", "JSON"),
-            (".claude.json", "JSON"),
-        ],
+        "claude" => &[(".claude/settings.json", "JSON"), (".claude.json", "JSON")],
         "opencode" => &[(".config/opencode/opencode.json", "JSON / JSONC")],
         "codex" => &[
             (".codex/config.toml", "TOML"),
@@ -224,7 +227,11 @@ mod tests {
     fn reports_known_global_config_locations_without_exposing_contents() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join(".claude")).unwrap();
-        fs::write(dir.path().join(".claude/settings.json"), r#"{"apiKey":"must-not-leak"}"#).unwrap();
+        fs::write(
+            dir.path().join(".claude/settings.json"),
+            r#"{"apiKey":"must-not-leak"}"#,
+        )
+        .unwrap();
 
         let files = config_files(dir.path(), "claude");
         assert_eq!(files.len(), 2);

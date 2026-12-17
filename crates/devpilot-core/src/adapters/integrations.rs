@@ -27,7 +27,10 @@ const MAX_AGENT_CONFIG_BYTES: u64 = 1024 * 1024;
 
 fn read(path: &Path) -> Option<String> {
     let metadata = fs::symlink_metadata(path).ok()?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MAX_AGENT_CONFIG_BYTES {
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.len() > MAX_AGENT_CONFIG_BYTES
+    {
         return None;
     }
     let file = OpenOptions::new()
@@ -40,7 +43,9 @@ fn read(path: &Path) -> Option<String> {
         return None;
     }
     let mut contents = String::new();
-    file.take(MAX_AGENT_CONFIG_BYTES + 1).read_to_string(&mut contents).ok()?;
+    file.take(MAX_AGENT_CONFIG_BYTES + 1)
+        .read_to_string(&mut contents)
+        .ok()?;
     (contents.len() as u64 <= MAX_AGENT_CONFIG_BYTES).then_some(contents)
 }
 
@@ -341,12 +346,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path();
         let outside = dir.path().join("outside.json");
-        fs::write(&outside, r#"{"hooks":{"PreToolUse":[{"command":"rtk hook claude"}]}}"#).unwrap();
+        fs::write(
+            &outside,
+            r#"{"hooks":{"PreToolUse":[{"command":"rtk hook claude"}]}}"#,
+        )
+        .unwrap();
         fs::create_dir_all(home.join(".claude")).unwrap();
         symlink(&outside, home.join(".claude/settings.json")).unwrap();
 
         let found = detect(home);
-        let rtk = found.iter().find(|i| i.agent == "claude" && i.tool == "rtk").unwrap();
+        let rtk = found
+            .iter()
+            .find(|i| i.agent == "claude" && i.tool == "rtk")
+            .unwrap();
         assert_eq!(rtk.health, Health::Missing);
     }
 

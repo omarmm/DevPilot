@@ -70,8 +70,12 @@ pub const PACKAGE_GROUPS: &[PackageGroup] = &[
         id: "db-clients",
         name: "Database clients",
         description: "Command-line clients for MySQL, SQLite and PostgreSQL.",
-        packages: &[// Ubuntu installs the default client through this metapackage.
-            "default-mysql-client", "sqlite3", "postgresql-client"],
+        packages: &[
+            // Ubuntu installs the default client through this metapackage.
+            "default-mysql-client",
+            "sqlite3",
+            "postgresql-client",
+        ],
     },
     PackageGroup {
         id: "docker",
@@ -357,7 +361,10 @@ mod tests {
         let php = PACKAGE_GROUPS.iter().find(|g| g.id == "php").unwrap();
         assert!(php.packages.contains(&"php-cli"));
         assert!(!php.packages.contains(&"php"));
-        let clients = PACKAGE_GROUPS.iter().find(|g| g.id == "db-clients").unwrap();
+        let clients = PACKAGE_GROUPS
+            .iter()
+            .find(|g| g.id == "db-clients")
+            .unwrap();
         assert!(clients.packages.contains(&"default-mysql-client"));
         assert!(!clients.packages.contains(&"mysql-client"));
     }
