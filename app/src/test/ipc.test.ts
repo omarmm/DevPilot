@@ -8,11 +8,10 @@ describe("backend resolution", () => {
     expect(a).toBe(b);
     expect(a.native).toBe(false);
   });
-  it("does not expose package installation in read-only discovery", async () => {
+  it("rejects commands that are not part of the typed API", async () => {
     setBackend(null);
     const backend = await getBackend();
-    await expect(backend.invoke("environment_install", { packages: ["git"], upgrade: false }))
-      .rejects.toMatchObject({ code: "unsupported" });
+    await expect(backend.invoke("run_shell", { command: "id" })).rejects.toMatchObject({ code: "unsupported" });
   });
 
 });

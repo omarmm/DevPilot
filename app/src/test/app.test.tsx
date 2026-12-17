@@ -145,16 +145,16 @@ describe("DevPilot shell", () => {
   });
 });
 
-describe("Environment discovery boundary", () => {
-  it("shows package inventory without installation controls", async () => {
+describe("Environment actions", () => {
+  it("asks for confirmation before APT runs", async () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Environment/ }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Environment" })).toBeInTheDocument();
-    expect(screen.getByText(/Package installation and updates are deferred to Phase 3/)).toBeInTheDocument();
-    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
-    expect(screen.queryByRole("region", { name: "Selection" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^(Install|Update|Install and update)$/ })).not.toBeInTheDocument();
+    await screen.findByText("composer");
+    await user.click(screen.getAllByRole("button", { name: /^Install / })[0]!);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/pkexec apt-get install -y/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 

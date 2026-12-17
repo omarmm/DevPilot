@@ -210,6 +210,17 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
 
   const emit = (update: TaskUpdate) => listeners.get(TASK_EVENT)?.forEach((handler) => handler(structuredClone(update)));
 
+  /** A task that reports running, applies `done`, then reports success. */
+  const startTask = (title: string, kind: string, done?: () => void) => {
+    const task = { id: nextTaskId++, title, kind, resource: kind, status: "running" as const, progress: null, message: title, startedMs: Date.now(), finishedMs: null, error: null, result: null };
+    emit({ task, lines: [] });
+    setTimeout(() => {
+      done?.();
+      emit({ task: { ...task, status: "succeeded", progress: 1, finishedMs: Date.now() }, lines: [] });
+    }, latency);
+    return task.id;
+  };
+
   /** Mirrors usecases::backups::delete, including its running → succeeded events. */
   const deleteBackup = ({ id, confirmLatest, acknowledgeUnverified }: Record<string, unknown>) => {
     const index = storedBackups.findIndex((b) => b.id === id);
@@ -219,13 +230,9 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     if (index === -1) reject("notFound", "That backup is no longer in the inventory.");
     if (index === 0 && !confirmLatest) reject("invalid", "This is the newest recovery point and needs an extra confirmation.");
     if (storedBackups[index]!.manifestStatus !== "valid" && !acknowledgeUnverified) reject("invalid", "The contents of this backup cannot be verified and need an extra acknowledgement.");
-    const task = { id: nextTaskId++, title: `Delete backup ${String(id)}`, kind: "backup", resource: "backup", status: "running" as const, progress: null, message: "Deleting backup files", startedMs: Date.now(), finishedMs: null, error: null, result: null };
-    emit({ task, lines: [] });
-    setTimeout(() => {
+    return startTask(`Delete backup ${String(id)}`, "backup", () => {
       storedBackups = storedBackups.filter((b) => b.id !== id);
-      emit({ task: { ...task, status: "succeeded", progress: 1, finishedMs: Date.now(), result: { id } }, lines: [] });
-    }, latency);
-    return task.id;
+    });
   };
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
@@ -243,6 +250,10 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     toolkit_snapshot: () => toolkit,
     backups_list: () => storedBackups,
     backups_delete: deleteBackup,
+    environment_install: () => startTask("Install packages", "apt"),
+    database_install: () => startTask("Install server", "database"),
+    database_service: () => startTask("Service action", "database"),
+    database_create_access: () => startTask("Create account", "database"),
     tasks_list: () => [],
     task_cancel: () => null,
     open_path: () => null,

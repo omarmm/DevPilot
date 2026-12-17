@@ -9,6 +9,7 @@ import type {
   OverviewSnapshot,
   ProjectsSnapshot,
   RepoStatus,
+  ServiceAction,
   SshDiagnosticsSnapshot,
   TaskSnapshot,
   TaskUpdate,
@@ -111,6 +112,11 @@ export const api = {
   backups: () => call<BackupEntry[]>("backups_list"),
   deleteBackup: (id: string, confirmLatest: boolean, acknowledgeUnverified: boolean) =>
     call<number>("backups_delete", { id, confirmLatest, acknowledgeUnverified }),
+  installPackages: (packages: string[], upgrade: boolean) => call<number>("environment_install", { packages, upgrade }),
+  installDatabase: (id: string) => call<number>("database_install", { id }),
+  databaseService: (id: string, action: ServiceAction) => call<number>("database_service", { id, action }),
+  createDatabaseAccess: (serverId: string, username: string, password: string, scope: string) =>
+    call<number>("database_create_access", { serverId, username, password, scope }),
   tasks: () => call<TaskSnapshot[]>("tasks_list"),
   cancelTask: (id: number) => call<void>("task_cancel", { id }),
   openPath: (path: string) => call<void>("open_path", { path }),

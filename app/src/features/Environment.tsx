@@ -1,17 +1,23 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, PackageSearch } from "lucide-react";
-import { Callout, Card, EmptyState, ErrorState, PageHeader, RefreshButton, SearchInput, Segmented, SkeletonRows, StatusBadge } from "../components/ui";
+import { useFormDialog, useTaskBusy } from "../components/actions";
+import { Button, Callout, Card, EmptyState, ErrorState, PageHeader, RefreshButton, SearchInput, Segmented, SkeletonRows, StatusBadge, TaskInline } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
+import { useTasks } from "../lib/tasks";
 import type { GroupStatus } from "../lib/types";
 import { filterGroups, type PackageFilter } from "./environment-model";
 
-function GroupCard({ group, collapsed, onToggleCollapsed }: {
+function GroupCard({ group, collapsed, onToggleCollapsed, onApt, busy }: {
+  onApt: (packages: string[], upgrade: boolean) => void;
+  busy: boolean;
   group: GroupStatus;
   collapsed: boolean;
   onToggleCollapsed: () => void;
 }) {
   const installed = group.packages.filter((p) => p.installed).length;
+  const missing = group.packages.filter((p) => !p.installed && p.candidate).map((p) => p.name);
+  const updates = group.packages.filter((p) => p.installed && p.health === "attention").map((p) => p.name);
   return (
     <section className="card group-card">
       <div className="card-header">
@@ -23,6 +29,8 @@ function GroupCard({ group, collapsed, onToggleCollapsed }: {
           <p className="card-subtitle">{group.description}</p>
         </div>
         <span className="group-meta">{installed} of {group.packages.length} installed</span>
+        {missing.length > 0 && <Button size="sm" disabled={busy} aria-label={`Install missing in ${group.name}`} onClick={() => onApt(missing, false)}>Install missing</Button>}
+        {updates.length > 0 && <Button size="sm" disabled={busy} aria-label={`Update ${group.name}`} onClick={() => onApt(updates, true)}>Update</Button>}
       </div>
       {!collapsed && (
         <div className="list">
@@ -35,6 +43,8 @@ function GroupCard({ group, collapsed, onToggleCollapsed }: {
                 {p.installed ? (p.health === "attention" && p.candidate ? `${p.installed} → ${p.candidate}` : p.installed) : (p.candidate ?? "—")}
               </span>
               <StatusBadge health={p.health}>{p.label}</StatusBadge>
+              {!p.installed && p.candidate && <Button size="sm" disabled={busy} aria-label={`Install ${p.name}`} onClick={() => onApt([p.name], false)}>Install</Button>}
+              {p.installed && p.health === "attention" && <Button size="sm" disabled={busy} aria-label={`Update ${p.name}`} onClick={() => onApt([p.name], true)}>Update</Button>}
             </div>
           ))}
         </div>
@@ -51,16 +61,26 @@ export function Environment() {
 
   const groups = useMemo(() => filterGroups(q.data?.groups ?? [], filter, query), [q.data, filter, query]);
   const counts = q.data?.counts;
+  const form = useFormDialog();
+  const tasks = useTasks();
+  const busy = useTaskBusy("apt", "database");
+  const [taskId, setTaskId] = useState<number | null>(null);
+  const onApt = (packages: string[], upgrade: boolean) =>
+    form.open({
+      title: upgrade ? "Update packages?" : "Install packages?",
+      description: "APT runs after you approve the administrator prompt.",
+      command: `pkexec apt-get install -y ${upgrade ? "--only-upgrade " : ""}${packages.join(" ")}`,
+      submitLabel: upgrade ? "Update" : "Install",
+      onSubmit: () => void tasks.start(() => api.installPackages(packages, upgrade)).then(setTaskId),
+    });
   return (
     <>
       <PageHeader
         title="Environment"
-        description="Read-only inventory of languages, runtimes and developer packages from your APT sources."
+        description="Languages, runtimes and developer packages from your APT sources. Nothing changes until you confirm."
         actions={<RefreshButton onClick={q.refresh} refreshing={q.refreshing || q.loading} />}
       />
-      <Callout tone="info" title="Discovery mode">
-        Package installation and updates are deferred to Phase 3. This page only inspects package state; it does not run APT or request administrator privileges.
-      </Callout>
+      <TaskInline task={tasks.byId(taskId)} onCancel={taskId ? () => void tasks.cancel(taskId) : undefined} />
       {q.error && <ErrorState error={q.error} onRetry={q.refresh} />}
       {q.data && !q.data.aptAvailable && (
         <Callout tone="attention" title="APT was not found">
@@ -109,6 +129,8 @@ export function Environment() {
         <GroupCard
           key={group.id}
           group={group}
+          onApt={onApt}
+          busy={busy}
           collapsed={collapsed.has(group.id)}
           onToggleCollapsed={() => setCollapsed((current) => {
             const next = new Set(current);
@@ -118,6 +140,7 @@ export function Environment() {
           })}
         />
       ))}
+      {form.dialog}
     </>
   );
 }

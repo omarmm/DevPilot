@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render as baseRender, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
+import { TaskProvider } from "../lib/tasks";
 import { Databases } from "../features/Databases";
 import type { Backend } from "../lib/ipc";
 import { setBackend } from "../lib/ipc";
 import { resetQueryCache } from "../lib/query";
 import type { DatabaseSnapshot, ServerStatus } from "../lib/types";
+
+const render = (ui: ReactElement) => baseRender(<TaskProvider>{ui}</TaskProvider>);
 
 const server = (overrides: Partial<ServerStatus>): ServerStatus => ({
   id: "mysql",
@@ -134,10 +139,11 @@ describe("Databases page", () => {
     const redis = screen.getByRole("heading", { name: "Redis Server" }).closest("section")!;
     expect(within(redis).getByText("Failed")).toBeInTheDocument();
 
-    // Read-only: no controls suggesting install/start/stop/configuration actions.
-    for (const label of [/^install/i, /^start/i, /^stop/i, /^restart/i, /^enable/i, /^disable/i, /configure/i]) {
-      expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument();
-    }
+    // Only actions that fit each server's state are offered.
+    const names = (card: HTMLElement) => within(card).queryAllByRole("button").map((b) => b.textContent);
+    expect(names(mysql)).toEqual(["Update", "Restart", "Stop", "Disable at boot"]);
+    expect(names(mariadb)).toEqual(["Install"]);
+    expect(names(postgres)).toEqual(["Update", "Start", "Enable at boot"]);
   });
 
   it("renders unmanaged processes with pid, binary, port, datadir and socket", async () => {
@@ -163,6 +169,24 @@ describe("Databases page", () => {
     setBackend(okBackend(snapshot({ servers: [], unmanaged: [] })));
     render(<Databases />);
     expect(await screen.findByText("No database servers found")).toBeInTheDocument();
+  });
+
+  it("runs a service action only after confirmation", async () => {
+    const calls: [string, unknown][] = [];
+    setBackend(
+      backend(async (command, args) => {
+        calls.push([command, args]);
+        if (command === "databases_snapshot") return snapshot() as never;
+        return (command === "tasks_list" ? [] : 7) as never;
+      }),
+    );
+    const user = userEvent.setup();
+    render(<Databases />);
+    await user.click(await screen.findByRole("button", { name: "Stop MySQL Server" }));
+    expect(screen.getByText("pkexec systemctl stop mysql")).toBeInTheDocument();
+    expect(calls.map(([c]) => c)).not.toContain("database_service");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Stop" }));
+    expect(calls).toContainEqual(["database_service", { id: "mysql", action: "stop" }]);
   });
 
   it("shows a loading state while the snapshot is pending", () => {

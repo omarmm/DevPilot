@@ -7,6 +7,7 @@ use crate::paths::AppPaths;
 use crate::process::Runner;
 use crate::tasks::TaskManager;
 
+pub(crate) mod actions;
 pub mod agents;
 pub mod backups;
 pub mod databases;

@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render as baseRender, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { TaskProvider } from "../lib/tasks";
 import { Agents } from "../features/Agents";
 import { setBackend } from "../lib/ipc";
 import { createMockBackend } from "../lib/mock";
 import { resetQueryCache } from "../lib/query";
+
+const render = (ui: ReactElement) => baseRender(<TaskProvider>{ui}</TaskProvider>);
 
 beforeEach(() => {
   resetQueryCache();

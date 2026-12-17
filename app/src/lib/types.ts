@@ -65,6 +65,8 @@ export interface EnvironmentSnapshot {
   counts: { installed: number; updates: number; missing: number; unavailable: number };
 }
 
+export type ServiceAction = "start" | "stop" | "restart" | "enable" | "disable";
+
 export interface UnmanagedProcess {
   pid: number;
   name: string;

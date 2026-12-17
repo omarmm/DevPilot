@@ -83,7 +83,7 @@ export function TaskProvider({ children }: { children: ReactNode }) {
 
       try {
         const initial = await api.tasks();
-        if (!disposed) setTasks(initial);
+        if (!disposed && Array.isArray(initial)) setTasks(initial);
       } catch {
         // Keep the live event stream available if the initial snapshot fails.
       }

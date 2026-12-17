@@ -232,6 +232,10 @@ pub trait Runner: Send + Sync {
     ) -> CoreResult<Output>;
     /// Locate an executable on DevPilot's search path.
     fn which(&self, program: &str) -> Option<PathBuf>;
+    /// Start a program that outlives the call (terminal windows).
+    fn spawn_detached(&self, spec: &CommandSpec) -> CoreResult<()> {
+        self.run(spec).map(|_| ())
+    }
 }
 
 /// Real implementation backed by `std::process`.
@@ -335,6 +339,20 @@ fn signal_group(pid: u32, signal: i32) {
 }
 
 impl Runner for SystemRunner {
+    fn spawn_detached(&self, spec: &CommandSpec) -> CoreResult<()> {
+        let mut command = self.build(spec)?;
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut child = command.spawn()?;
+        // Reap in the background so closed terminals do not stay as zombies.
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
+
     fn stream(
         &self,
         spec: &CommandSpec,

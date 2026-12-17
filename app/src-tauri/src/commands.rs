@@ -1,3 +1,4 @@
+use devpilot_core::adapters::systemd::ServiceAction;
 use devpilot_core::config::Config;
 use devpilot_core::error::{CoreError, CoreResult};
 use devpilot_core::tasks::{TaskId, TaskSnapshot};
@@ -144,6 +145,55 @@ pub async fn backups_delete(
         acknowledge_unverified,
     };
     blocking(&state, move |ctx| usecases::backups::delete(&ctx, request)).await
+}
+
+#[tauri::command]
+pub async fn environment_install(
+    state: State<'_, AppState>,
+    packages: Vec<String>,
+    upgrade: bool,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::environment::install(&ctx, &packages, upgrade)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn database_install(state: State<'_, AppState>, id: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| usecases::databases::install(&ctx, &id)).await
+}
+
+#[tauri::command]
+pub async fn database_service(
+    state: State<'_, AppState>,
+    id: String,
+    action: ServiceAction,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::databases::service(&ctx, &id, action)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn database_create_access(
+    state: State<'_, AppState>,
+    server_id: String,
+    username: String,
+    password: String,
+    scope: String,
+) -> CoreResult<TaskId> {
+    let request = usecases::databases::AccessRequest {
+        server_id,
+        username,
+        password,
+        scope,
+    };
+    blocking(&state, move |ctx| {
+        usecases::databases::create_access(&ctx, request)
+    })
+    .await
 }
 
 #[tauri::command]

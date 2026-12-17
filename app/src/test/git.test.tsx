@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render as baseRender, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { TaskProvider } from "../lib/tasks";
 import userEvent from "@testing-library/user-event";
 import { GitSsh } from "../features/GitSsh";
 import type { Backend } from "../lib/ipc";
@@ -7,6 +9,8 @@ import { setBackend } from "../lib/ipc";
 import { createMockBackend } from "../lib/mock";
 import { resetQueryCache } from "../lib/query";
 import type { GitSnapshot, ProfileStatus, SshDiagnosticsSnapshot } from "../lib/types";
+
+const render = (ui: ReactElement) => baseRender(<TaskProvider>{ui}</TaskProvider>);
 
 const HOME = "/home/dev";
 

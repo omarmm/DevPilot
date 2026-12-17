@@ -1,11 +1,27 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Database } from "lucide-react";
-import { Callout, Card, EmptyState, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
+import { useFormDialog, useTaskBusy } from "../components/actions";
+import { Button, Callout, Card, EmptyState, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge, TaskInline } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
-import type { ServerStatus } from "../lib/types";
+import { useTasks } from "../lib/tasks";
+import type { ServerStatus, ServiceAction } from "../lib/types";
 
-function ServerCard({ server, nameById }: { server: ServerStatus; nameById: Map<string, string> }) {
+interface ServerActions {
+  busy: boolean;
+  install: (server: ServerStatus) => void;
+  service: (server: ServerStatus, action: ServiceAction) => void;
+  access: (server: ServerStatus) => void;
+}
+
+const SERVICE_LABELS: Record<ServiceAction, string> = { start: "Start", stop: "Stop", restart: "Restart", enable: "Enable at boot", disable: "Disable at boot" };
+
+function serviceActions(server: ServerStatus): ServiceAction[] {
+  if (!server.installedVersion || !server.unitLoaded) return [];
+  return [...(server.active === "active" ? (["restart", "stop"] as const) : (["start"] as const)), server.enabled === "enabled" ? "disable" : "enable"];
+}
+
+function ServerCard({ server, nameById, actions }: { server: ServerStatus; nameById: Map<string, string>; actions: ServerActions }) {
   const conflictNames = server.conflicts.map((id) => nameById.get(id) ?? id);
   return (
     <Card padded className="server-card">
@@ -41,6 +57,15 @@ function ServerCard({ server, nameById }: { server: ServerStatus; nameById: Map<
           </ul>
         </div>
       )}
+      <div className="action-row">
+        <Button size="sm" disabled={actions.busy} aria-label={`${server.installedVersion ? "Update" : "Install"} ${server.name}`} onClick={() => actions.install(server)}>
+          {server.installedVersion ? "Update" : "Install"}
+        </Button>
+        {serviceActions(server).map((a) => (
+          <Button key={a} size="sm" disabled={actions.busy} aria-label={`${SERVICE_LABELS[a]} ${server.name}`} onClick={() => actions.service(server, a)}>{SERVICE_LABELS[a]}</Button>
+        ))}
+        {server.canConfigureAccess && <Button size="sm" variant="primary" disabled={actions.busy} aria-label={`Create account on ${server.name}`} onClick={() => actions.access(server)}>Create account</Button>}
+      </div>
     </Card>
   );
 }
@@ -48,6 +73,48 @@ function ServerCard({ server, nameById }: { server: ServerStatus; nameById: Map<
 export function Databases() {
   const q = useQuery("databases", api.databases);
   const data = q.data;
+  const form = useFormDialog();
+  const tasks = useTasks();
+  const busy = useTaskBusy("apt", "database");
+  const [taskId, setTaskId] = useState<number | null>(null);
+  const start = (begin: () => Promise<number>) => void tasks.start(begin).then(setTaskId);
+  const actions: ServerActions = {
+    busy,
+    install: (s) =>
+      form.open({
+        title: `${s.installedVersion ? "Update" : "Install"} ${s.name}?`,
+        description: "The package may create a data directory and start its service.",
+        command: `pkexec apt-get install -y ${s.installedVersion ? "--only-upgrade " : ""}${s.package}`,
+        submitLabel: s.installedVersion ? "Update" : "Install",
+        onSubmit: () => start(() => api.installDatabase(s.id)),
+      }),
+    service: (s, action) =>
+      form.open({
+        title: `${SERVICE_LABELS[action]} ${s.name}?`,
+        command: `pkexec systemctl ${action} ${s.service}`,
+        submitLabel: SERVICE_LABELS[action],
+        danger: action === "stop" || action === "disable",
+        onSubmit: () => start(() => api.databaseService(s.id, action)),
+      }),
+    access: (s) => {
+      const redis = s.engine === "redis";
+      form.open({
+        title: `Create a ${s.name} account`,
+        description: "A new local account with limited privileges. Existing accounts are never changed and the password is not saved.",
+        fields: [
+          { name: "username", label: "Username", initial: "devpilot_app" },
+          { name: "password", label: "Password (12–128 characters)", type: "password" },
+          { name: "confirm", label: "Confirm password", type: "password" },
+          redis
+            ? { name: "scope", label: "Allowed key pattern", initial: "app:*" }
+            : { name: "scope", label: "Existing database name", initial: "app_db", help: "The database must already exist." },
+        ],
+        submitLabel: "Create account",
+        validate: (v) => (v.password !== v.confirm ? "The passwords do not match." : String(v.password).length < 12 ? "Use at least 12 characters." : null),
+        onSubmit: (v) => start(() => api.createDatabaseAccess(s.id, String(v.username), String(v.password), String(v.scope))),
+      });
+    },
+  };
   const nameById = useMemo(() => new Map((data?.servers ?? []).map((s) => [s.id, s.name])), [data]);
   const counts = useMemo(() => {
     const servers = data?.servers ?? [];
@@ -63,10 +130,11 @@ export function Databases() {
     <>
       <PageHeader
         title="Databases"
-        description="Installed database servers, services and unmanaged processes. Read-only — nothing is changed from this page."
+        description="Database servers, their services and accounts. Nothing changes until you confirm; manually started processes are never touched."
         actions={<RefreshButton onClick={q.refresh} refreshing={q.refreshing || q.loading} />}
       />
       {q.error && <ErrorState error={q.error} onRetry={q.refresh} />}
+      <TaskInline task={tasks.byId(taskId)} onCancel={taskId ? () => void tasks.cancel(taskId) : undefined} />
       {data && !data.systemdAvailable && (
         <Callout tone="attention" title="Systemd is not available">
           Service state (active and enabled) cannot be read on this system. Package and process information below may still be shown.
@@ -101,7 +169,7 @@ export function Databases() {
       {data && data.servers.length > 0 && (
         <div className="tiles">
           {data.servers.map((server) => (
-            <ServerCard key={server.id} server={server} nameById={nameById} />
+            <ServerCard key={server.id} server={server} nameById={nameById} actions={actions} />
           ))}
         </div>
       )}
@@ -130,6 +198,7 @@ export function Databases() {
           )}
         </Card>
       )}
+      {form.dialog}
     </>
   );
 }

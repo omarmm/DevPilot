@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render as baseRender, screen, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { TaskProvider } from "../lib/tasks";
 import userEvent from "@testing-library/user-event";
 import { Projects } from "../features/Projects";
 import type { Backend } from "../lib/ipc";
 import { setBackend } from "../lib/ipc";
 import { resetQueryCache } from "../lib/query";
 import type { ProjectsSnapshot, RepoStatus } from "../lib/types";
+
+const render = (ui: ReactElement) => baseRender(<TaskProvider>{ui}</TaskProvider>);
 
 const HOME = "/home/dev";
 

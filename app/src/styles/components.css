@@ -382,3 +382,7 @@
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 @keyframes slide-up { from { opacity: 0; transform: translateY(10px); } }
+
+.field input:not([type="checkbox"]), .field select { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.action-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
