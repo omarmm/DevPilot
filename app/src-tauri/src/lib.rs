@@ -74,6 +74,7 @@ pub fn run() {
             commands::agents_snapshot,
             commands::toolkit_snapshot,
             commands::backups_list,
+            commands::backups_delete,
             commands::tasks_list,
             commands::task_cancel,
             commands::open_path,

@@ -1,6 +1,8 @@
 # Backup Retention and Deletion Policy
 
-Status: Planned for Phase 3 Action Layer. Phase 2.5 remains read-only.
+Status: Implemented as the first Phase 3 action; manual desktop check pending.
+
+Note on requirement 5: the classic app takes no lock while writing and writes `manifest.json` last. DevPilot therefore refuses a set without a manifest that changed in the last 5 minutes. This is a heuristic, not a lock.
 
 ## User requirement
 

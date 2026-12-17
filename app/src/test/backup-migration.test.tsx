@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render as baseRender, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { BackupMigration } from "../features/BackupMigration";
 import { setBackend } from "../lib/ipc";
 import { createMockBackend } from "../lib/mock";
 import { resetQueryCache } from "../lib/query";
+import { TaskProvider } from "../lib/tasks";
+
+const render = (ui: ReactElement) => baseRender(<TaskProvider>{ui}</TaskProvider>);
 
 beforeEach(() => {
   resetQueryCache();
@@ -29,12 +34,29 @@ describe("Backup & Migration discovery", () => {
     expect(screen.queryByRole("button", { name: /create backup|export|import|restore/i })).not.toBeInTheDocument();
   });
 
-  it("documents manual old-backup deletion as planned, not active", async () => {
+  it("deletes only the chosen older backup after confirmation", async () => {
+    const user = userEvent.setup();
     render(<BackupMigration />);
-    await screen.findByRole("heading", { level: 1, name: "Backup & Migration" });
-    expect(screen.getByText("Backup retention")).toBeInTheDocument();
-    expect(screen.getByText(/manually delete selected old safety backups/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /delete backup/i })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /delete backup.*20261209-174003-552901/i }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(/cannot be undone/i)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Delete permanently" }));
+    await waitFor(() => expect(screen.queryByText(/20261209-174003-552901/)).not.toBeInTheDocument());
+    expect(screen.getByText(/20261214-091522-118204/)).toBeInTheDocument();
+  });
+
+  it("requires a stronger confirmation for the newest backup", async () => {
+    const user = userEvent.setup();
+    render(<BackupMigration />);
+    await user.click(await screen.findByRole("button", { name: /delete backup.*20261214-091522-118204/i }));
+    const confirm = screen.getByRole("button", { name: "Delete permanently" });
+    expect(confirm).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: /latest backup/i }));
+    expect(confirm).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(/20261214-091522-118204/)).toBeInTheDocument();
   });
 
   it("shows an empty state when no local backups are recorded", async () => {

@@ -4,6 +4,11 @@ All notable DevPilot preview releases are documented here.
 
 ## Unreleased
 
+### DevPilot (Tauri) — Phase 3
+- Delete one old safety backup at a time from Backup & Migration, after confirmation. The newest backup and backups with unreadable manifests need an extra acknowledgement. Nothing is deleted automatically.
+- Sync `package-lock.json` with the pinned Tauri versions so `npm ci` works again.
+
+
 ### Added
 - Added a **Set up HTTPS authentication** action for HTTPS Git profiles. It launches GitHub CLI's browser/device sign-in, configures Git's credential helper, and verifies the authenticated GitHub username matches the selected profile without collecting passwords or tokens.
 

@@ -1,6 +1,6 @@
 // In-memory backend used outside Tauri (browser development, unit tests,
 // documentation screenshots). It never touches the real system.
-import type { Backend } from "./ipc";
+import { TASK_EVENT, type Backend } from "./ipc";
 import type {
   AgentsSnapshot,
   BackupEntry,
@@ -11,6 +11,7 @@ import type {
   OverviewSnapshot,
   ProjectsSnapshot,
   SshDiagnosticsSnapshot,
+  TaskUpdate,
   ToolkitSnapshot,
 } from "./types";
 
@@ -204,6 +205,28 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function createMockBackend(options: { latency?: number } = {}): Backend {
   const latency = options.latency ?? 250;
   const listeners = new Map<string, Set<(p: unknown) => void>>();
+  let storedBackups = backups;
+  let nextTaskId = 1;
+
+  const emit = (update: TaskUpdate) => listeners.get(TASK_EVENT)?.forEach((handler) => handler(structuredClone(update)));
+
+  /** Mirrors usecases::backups::delete, including its running → succeeded events. */
+  const deleteBackup = ({ id, confirmLatest, acknowledgeUnverified }: Record<string, unknown>) => {
+    const index = storedBackups.findIndex((b) => b.id === id);
+    const reject = (code: string, message: string) => {
+      throw { code, message, hint: null, detail: null };
+    };
+    if (index === -1) reject("notFound", "That backup is no longer in the inventory.");
+    if (index === 0 && !confirmLatest) reject("invalid", "This is the newest recovery point and needs an extra confirmation.");
+    if (storedBackups[index]!.manifestStatus !== "valid" && !acknowledgeUnverified) reject("invalid", "The contents of this backup cannot be verified and need an extra acknowledgement.");
+    const task = { id: nextTaskId++, title: `Delete backup ${String(id)}`, kind: "backup", resource: "backup", status: "running" as const, progress: null, message: "Deleting backup files", startedMs: Date.now(), finishedMs: null, error: null, result: null };
+    emit({ task, lines: [] });
+    setTimeout(() => {
+      storedBackups = storedBackups.filter((b) => b.id !== id);
+      emit({ task: { ...task, status: "succeeded", progress: 1, finishedMs: Date.now(), result: { id } }, lines: [] });
+    }, latency);
+    return task.id;
+  };
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
     app_info: () => ({ version: "0.6.0-alpha.1", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
@@ -218,7 +241,8 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     ssh_diagnostics: () => sshDiagnostics,
     agents_snapshot: () => agents,
     toolkit_snapshot: () => toolkit,
-    backups_list: () => backups,
+    backups_list: () => storedBackups,
+    backups_delete: deleteBackup,
     tasks_list: () => [],
     task_cancel: () => null,
     open_path: () => null,

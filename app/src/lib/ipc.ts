@@ -109,6 +109,8 @@ export const api = {
   agents: () => call<AgentsSnapshot>("agents_snapshot"),
   toolkit: () => call<ToolkitSnapshot>("toolkit_snapshot"),
   backups: () => call<BackupEntry[]>("backups_list"),
+  deleteBackup: (id: string, confirmLatest: boolean, acknowledgeUnverified: boolean) =>
+    call<number>("backups_delete", { id, confirmLatest, acknowledgeUnverified }),
   tasks: () => call<TaskSnapshot[]>("tasks_list"),
   cancelTask: (id: number) => call<void>("task_cancel", { id }),
   openPath: (path: string) => call<void>("open_path", { path }),

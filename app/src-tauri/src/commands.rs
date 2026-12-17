@@ -130,6 +130,22 @@ pub async fn backups_list(
     blocking(&state, |ctx| usecases::backups::list(&ctx)).await
 }
 
+/// Permanently delete one inventoried backup set as a background task.
+#[tauri::command]
+pub async fn backups_delete(
+    state: State<'_, AppState>,
+    id: String,
+    confirm_latest: bool,
+    acknowledge_unverified: bool,
+) -> CoreResult<TaskId> {
+    let request = usecases::backups::DeleteRequest {
+        id,
+        confirm_latest,
+        acknowledge_unverified,
+    };
+    blocking(&state, move |ctx| usecases::backups::delete(&ctx, request)).await
+}
+
 #[tauri::command]
 pub fn tasks_list(state: State<'_, AppState>) -> Vec<TaskSnapshot> {
     state.ctx.tasks.list()

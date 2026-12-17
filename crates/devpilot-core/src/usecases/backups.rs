@@ -1,13 +1,15 @@
 use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Ctx;
 use crate::error::{CoreError, CoreResult};
+use crate::tasks::{TaskContext, TaskId};
 
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
@@ -128,12 +130,159 @@ fn read_manifest(path: &Path) -> CoreResult<(Option<usize>, Vec<String>, &'stati
     Ok((Some(count), copied, "valid"))
 }
 
+/// Task kind and resource key shared by every operation that writes to backups.
+const BACKUP_TASK: &str = "backup";
+/// A set without a manifest that changed this recently may still be being written
+/// by the classic app, which writes the manifest last.
+const WRITE_GRACE: Duration = Duration::from_secs(5 * 60);
+
+/// Delete one inventory entry. The UI sends an ID, never a path.
+#[derive(Debug, Clone)]
+pub struct DeleteRequest {
+    pub id: String,
+    /// Required when the entry is the newest recovery point.
+    pub confirm_latest: bool,
+    /// Required when the manifest could not be read as valid.
+    pub acknowledge_unverified: bool,
+}
+
+/// Validate the request, then delete the backup set as a background task.
+/// Deletion is permanent and only ever happens for this explicit request.
+pub fn delete(ctx: &Ctx, request: DeleteRequest) -> CoreResult<TaskId> {
+    // Fail fast so the caller gets a direct error instead of a failed task.
+    check_deletable(ctx, &request)?;
+    let worker = ctx.clone();
+    ctx.tasks.spawn(
+        format!("Delete backup {}", request.id),
+        BACKUP_TASK,
+        Some(BACKUP_TASK.to_string()),
+        move |task| {
+            // Checked again: the filesystem may have changed since the request.
+            let target = check_deletable(&worker, &request)?;
+            remove_backup_set(task, &target)?;
+            task.line(&format!("Deleted {}", target.display()));
+            Ok(json!({ "id": request.id }))
+        },
+    )
+}
+
+/// Returns the canonical directory to delete, or why it must not be deleted.
+fn check_deletable(ctx: &Ctx, request: &DeleteRequest) -> CoreResult<PathBuf> {
+    let mut parts = Path::new(&request.id).components();
+    let single_name = matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(name)), None) if name == request.id.as_str()
+    );
+    if !single_name {
+        return Err(CoreError::invalid("That is not a backup ID."));
+    }
+
+    // `list` rejects a symlinked or non-directory backup root and skips symlinked sets.
+    let entries = list(ctx)?;
+    let Some(position) = entries.iter().position(|e| e.id == request.id) else {
+        return Err(CoreError::not_found(
+            "That backup is no longer in the inventory.",
+        ));
+    };
+    if position == 0 && !request.confirm_latest {
+        return Err(CoreError::invalid(
+            "This is the newest recovery point and needs an extra confirmation.",
+        ));
+    }
+    let status = entries[position].manifest_status;
+    if status != "valid" && !request.acknowledge_unverified {
+        return Err(CoreError::invalid(
+            "The contents of this backup cannot be verified and need an extra acknowledgement.",
+        ));
+    }
+
+    let root = ctx.paths.backup_dir().canonicalize()?;
+    let target = root.join(&request.id);
+    let meta = fs::symlink_metadata(&target)?;
+    if !meta.is_dir() || target.canonicalize()?.parent() != Some(root.as_path()) {
+        return Err(CoreError::invalid(
+            "The selected backup is not a directory directly inside the backup root.",
+        ));
+    }
+    if status == "missing"
+        && meta
+            .modified()?
+            .elapsed()
+            .map_or(true, |age| age < WRITE_GRACE)
+    {
+        return Err(CoreError::conflict(
+            "This backup has no manifest and changed very recently, so it may still be being written.",
+        )
+        .with_hint("Try again in a few minutes."));
+    }
+    reject_links_and_mounts(&target, meta.dev())?;
+    Ok(target)
+}
+
+/// Refuse the whole set if anything inside is a symlink or on another filesystem.
+fn reject_links_and_mounts(dir: &Path, device: u64) -> CoreResult<()> {
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(current) = pending.pop() {
+        for entry in fs::read_dir(&current)? {
+            let path = entry?.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if meta.file_type().is_symlink() {
+                return Err(CoreError::invalid(
+                    "This backup contains a symbolic link and was not deleted.",
+                )
+                .with_detail(path.to_string_lossy()));
+            }
+            if meta.dev() != device {
+                return Err(CoreError::invalid(
+                    "This backup contains a mounted filesystem and was not deleted.",
+                )
+                .with_detail(path.to_string_lossy()));
+            }
+            if meta.is_dir() {
+                pending.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The manifest goes last, so a partial failure keeps the entry identifiable.
+/// `remove_dir_all` never follows symlinks.
+fn remove_backup_set(task: &TaskContext, target: &Path) -> CoreResult<()> {
+    let remove = || -> std::io::Result<()> {
+        let manifest = target.join("manifest.json");
+        for entry in fs::read_dir(target)? {
+            let entry = entry?;
+            if entry.path() == manifest {
+                continue;
+            }
+            if entry.file_type()?.is_dir() {
+                fs::remove_dir_all(entry.path())?;
+            } else {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        if fs::symlink_metadata(&manifest).is_ok_and(|m| !m.is_dir()) {
+            fs::remove_file(&manifest)?;
+        }
+        // Fails on anything unexpected that is left; never removes the root.
+        fs::remove_dir(target)
+    };
+    task.progress(None, "Deleting backup files");
+    remove().map_err(|err| {
+        let mut failure = CoreError::from(err);
+        failure.detail = Some(failure.message);
+        failure.message = "The backup could not be fully deleted.".into();
+        failure.with_hint("Some files may already be gone. Check permissions, then refresh.")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::paths::AppPaths;
     use crate::process::FakeRunner;
-    use crate::tasks::{NullSink, TaskManager};
+    use crate::tasks::{NullSink, TaskManager, TaskSink, TaskStatus, TaskUpdate};
     use std::sync::Arc;
 
     fn ctx(home: &Path) -> Ctx {
@@ -233,5 +382,168 @@ mod tests {
         fs::create_dir_all(backup_root.parent().unwrap()).unwrap();
         fs::write(&backup_root, "not a directory").unwrap();
         assert!(list(&ctx(dir.path())).is_err());
+    }
+
+    const OLD: &str = "20261201-010101-000001";
+    const NEW: &str = "20261202-010101-000001";
+
+    fn two_backups(home: &Path) -> PathBuf {
+        let root = AppPaths::new(home).backup_dir();
+        for id in [OLD, NEW] {
+            fs::create_dir_all(root.join(id).join(".ssh")).unwrap();
+            fs::write(root.join(id).join(".ssh/config"), "Host x").unwrap();
+            fs::write(root.join(id).join("manifest.json"), r#"{"items":[]}"#).unwrap();
+        }
+        root
+    }
+
+    fn request(id: &str) -> DeleteRequest {
+        DeleteRequest {
+            id: id.into(),
+            confirm_latest: false,
+            acknowledge_unverified: false,
+        }
+    }
+
+    #[test]
+    fn deletes_only_the_selected_backup_and_reports_task_events() {
+        struct Collect(std::sync::Mutex<Vec<TaskUpdate>>);
+        impl TaskSink for Collect {
+            fn emit(&self, update: &TaskUpdate) {
+                self.0.lock().unwrap().push(update.clone());
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = two_backups(dir.path());
+        fs::write(root.join("unrelated.txt"), "keep").unwrap();
+        let sink = Arc::new(Collect(Default::default()));
+        let mut ctx = ctx(dir.path());
+        ctx.tasks = TaskManager::new(sink.clone());
+
+        let id = delete(&ctx, request(OLD)).unwrap();
+        let done = ctx.tasks.wait(id).unwrap();
+        assert_eq!(done.status, TaskStatus::Succeeded);
+        assert_eq!(done.kind, "backup");
+        assert!(!root.join(OLD).exists());
+        assert!(root.join(NEW).join(".ssh/config").exists());
+        assert!(root.join("unrelated.txt").exists());
+        assert_eq!(list(&ctx).unwrap().len(), 1);
+        let updates = sink.0.lock().unwrap();
+        assert_eq!(updates.first().unwrap().task.status, TaskStatus::Running);
+        assert_eq!(updates.last().unwrap().task.status, TaskStatus::Succeeded);
+    }
+
+    #[test]
+    fn newest_backup_needs_the_stronger_confirmation() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = two_backups(dir.path());
+        let ctx = ctx(dir.path());
+        assert!(delete(&ctx, request(NEW)).is_err());
+        assert!(root.join(NEW).exists());
+        let id = delete(
+            &ctx,
+            DeleteRequest {
+                confirm_latest: true,
+                ..request(NEW)
+            },
+        )
+        .unwrap();
+        assert_eq!(ctx.tasks.wait(id).unwrap().status, TaskStatus::Succeeded);
+        assert!(!root.join(NEW).exists() && root.join(OLD).exists() && root.exists());
+    }
+
+    #[test]
+    fn rejects_paths_and_ids_outside_the_inventory() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = two_backups(dir.path());
+        let ctx = ctx(dir.path());
+        let absolute = root.join(OLD).to_string_lossy().into_owned();
+        let trailing = format!("{OLD}/");
+        for id in [
+            "",
+            ".",
+            "..",
+            "../backups",
+            "a/b",
+            "2026",
+            &absolute,
+            &trailing,
+        ] {
+            let confirmed = DeleteRequest {
+                confirm_latest: true,
+                acknowledge_unverified: true,
+                ..request(id)
+            };
+            assert!(delete(&ctx, confirmed).is_err(), "accepted {id:?}");
+        }
+        assert!(root.join(OLD).exists() && root.join(NEW).exists());
+        assert!(ctx.tasks.list().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_sets_that_contain_or_are_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = two_backups(dir.path());
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("keep"), "keep").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(OLD).join(".ssh/link")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("20261130-link")).unwrap();
+        let ctx = ctx(dir.path());
+        assert!(delete(&ctx, request(OLD)).is_err());
+        assert!(delete(&ctx, request("20261130-link")).is_err());
+        assert!(root.join(OLD).join("manifest.json").exists());
+        assert!(outside.join("keep").exists());
+    }
+
+    #[test]
+    fn unverifiable_contents_need_acknowledgement() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = two_backups(dir.path());
+        fs::write(root.join(OLD).join("manifest.json"), "{broken").unwrap();
+        let ctx = ctx(dir.path());
+        assert!(delete(&ctx, request(OLD)).is_err());
+        let acknowledged = DeleteRequest {
+            acknowledge_unverified: true,
+            ..request(OLD)
+        };
+        let id = delete(&ctx, acknowledged).unwrap();
+        assert_eq!(ctx.tasks.wait(id).unwrap().status, TaskStatus::Succeeded);
+    }
+
+    #[test]
+    fn refuses_a_recent_set_that_may_still_be_being_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = two_backups(dir.path());
+        fs::remove_file(root.join(OLD).join("manifest.json")).unwrap();
+        let acknowledged = DeleteRequest {
+            acknowledge_unverified: true,
+            ..request(OLD)
+        };
+        let err = delete(&ctx(dir.path()), acknowledged).unwrap_err();
+        assert_eq!(err.code, crate::error::ErrorCode::Conflict);
+        assert!(root.join(OLD).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn permission_failures_are_not_reported_as_success() {
+        use std::os::unix::fs::PermissionsExt;
+        // Root ignores directory permissions, so there is nothing to observe.
+        // SAFETY: geteuid has no preconditions.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = two_backups(dir.path());
+        let locked = root.join(OLD).join(".ssh");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+        let ctx = ctx(dir.path());
+        let id = delete(&ctx, request(OLD)).unwrap();
+        let done = ctx.tasks.wait(id).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(done.status, TaskStatus::Failed);
+        assert!(root.join(OLD).join("manifest.json").exists());
     }
 }

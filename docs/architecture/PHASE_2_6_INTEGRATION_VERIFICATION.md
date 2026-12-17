@@ -52,3 +52,7 @@ The code and automated tests establish the task event lifecycle logic and comman
 ## Current conclusion
 
 The Phase 2.6 desktop discovery smoke check and reported regression suites are green. Native task-event delivery under a real task remains deferred because Phase 2 intentionally exposes no mutating task-start workflow. Phase 3 must add an end-to-end task event test as part of its first task-backed action, while preserving the Phase 2 read-only boundary.
+
+## Phase 3 follow-up: first task-backed action
+
+Backup deletion (`backups_delete`) is the first command that starts a task. It was run against a debug desktop build with `tauri-driver` under Xvfb, using a temporary home and a non-root user. A `task://update` listener in the live webview received running updates followed by `succeeded`, the row left the UI, and only the selected directory was removed. This closes the native task-event gap noted above. The read-only boundary described above applies to Phase 2; `backups_delete` is the one Phase 3 exception so far.
