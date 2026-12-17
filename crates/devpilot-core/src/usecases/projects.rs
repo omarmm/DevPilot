@@ -183,7 +183,7 @@ fn push_canonical(allowed: &mut Vec<PathBuf>, raw: &str) {
 /// registered workspace (including a workspace that is also a root, which
 /// `snapshot` lists under roots rather than projects, and workspaces outside
 /// the primary root). Entries that no longer exist are skipped.
-fn allowed_paths(ctx: &Ctx) -> CoreResult<Vec<PathBuf>> {
+pub(crate) fn allowed_paths(ctx: &Ctx) -> CoreResult<Vec<PathBuf>> {
     let snap = snapshot(ctx)?;
     let cfg = Config::load(&ctx.paths)?;
     let mut allowed = Vec::new();

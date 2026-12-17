@@ -75,7 +75,6 @@ pub(crate) fn command_task(
 }
 
 /// Run a quoted shell script in a visible terminal that stays open.
-#[allow(dead_code)]
 pub(crate) fn open_terminal(ctx: &Ctx, dir: &Path, script: &str) -> CoreResult<()> {
     let (name, path) = terminal::find(ctx.runner.as_ref())?;
     ctx.runner

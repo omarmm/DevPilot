@@ -1,9 +1,17 @@
 import { useState } from "react";
 import { FolderGit2, FolderOpen } from "lucide-react";
 import { Button, Callout, Card, EmptyState, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
+import { useAction, useFormDialog } from "../components/actions";
 import { api, AppError } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import type { Project } from "../lib/types";
+
+const AGENT_CHOICES = [
+  { value: "claude", label: "Claude Code" },
+  { value: "opencode", label: "OpenCode" },
+  { value: "codex", label: "Codex CLI" },
+  { value: "copilot", label: "GitHub Copilot CLI" },
+];
 
 function ProjectTags({ project }: { project: Project }) {
   return (
@@ -20,6 +28,11 @@ export function Projects() {
   const q = useQuery("projects", api.projects);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
+  const git = useQuery("git", api.git);
+  const { busy, run } = useAction();
+  const form = useFormDialog();
+  const profiles = git.data?.profiles ?? [];
+  const change = (action: () => Promise<unknown>, success: string) => void run(action, success, ["projects", "git", "overview"]);
 
   const data = q.data;
   const selected = data?.projects.find((p) => p.path === selectedPath) ?? data?.projects[0] ?? null;
@@ -50,12 +63,92 @@ export function Projects() {
     void details.refresh();
   };
 
+  const addWorkspace = () =>
+    form.open({
+      title: "New workspace",
+      description: "Creates a folder inside the primary workspace root and registers it.",
+      fields: [{ name: "name", label: "Folder name" }],
+      submitLabel: "Create",
+      validate: (v) => (String(v.name).trim() ? null : "Enter a folder name."),
+      onSubmit: (v) => change(() => api.createWorkspace(String(v.name)), "Workspace created."),
+    });
+  const registerWorkspace = () =>
+    form.open({
+      title: "Add existing folder",
+      description: "Registers a folder as a workspace. Its files are not changed.",
+      fields: [
+        { name: "path", label: "Full folder path" },
+        { name: "name", label: "Name (optional)" },
+      ],
+      submitLabel: "Register",
+      validate: (v) => (String(v.path).startsWith("/") ? null : "Enter the full path, starting with /."),
+      onSubmit: (v) => change(() => api.registerWorkspace(String(v.path), String(v.name)), "Workspace registered."),
+    });
+  const changeRoot = () =>
+    form.open({
+      title: "Primary workspace root",
+      description: "DevPilot scans this folder for projects and creates new workspaces inside it.",
+      fields: [{ name: "path", label: "Full folder path", initial: data?.roots.find((r) => r.primary)?.path ?? "" }],
+      submitLabel: "Save",
+      validate: (v) => (String(v.path).trim() ? null : "Enter a folder path."),
+      onSubmit: (v) => change(() => api.setWorkspaceRoot(String(v.path)), "Workspace root saved."),
+    });
+  const assign = (project: Project) =>
+    form.open({
+      title: `Git profile for ${project.name}`,
+      description: "Saved in DevPilot. Use “Write Git & SSH config” on the Git & SSH page to apply it to Git.",
+      fields: [
+        {
+          name: "profile",
+          label: "Profile",
+          type: "select",
+          initial: project.gitProfileId ?? "",
+          options: [{ value: "", label: "No profile" }, ...profiles.map((p) => ({ value: p.id, label: p.name }))],
+        },
+      ],
+      submitLabel: "Save",
+      onSubmit: (v) => change(() => api.assignProfile(project.path, String(v.profile) || null), "Profile assignment saved."),
+    });
+  const launch = (project: Project) =>
+    form.open({
+      title: `Open ${project.name} in an agent`,
+      description: "Opens a terminal in this folder and starts the agent.",
+      fields: [{ name: "agent", label: "Agent", type: "select", options: AGENT_CHOICES }],
+      submitLabel: "Open",
+      onSubmit: (v) => change(() => api.launchAgent(project.path, String(v.agent)), "Terminal opened."),
+    });
+  const applyIdentity = (project: Project) =>
+    form.open({
+      title: `Apply identity to ${project.name}`,
+      description: "Sets this repository's user.name and user.email. The current config is backed up first.",
+      fields: [
+        {
+          name: "profile",
+          label: "Profile",
+          type: "select",
+          initial: project.gitProfileId ?? profiles[0]?.id ?? "",
+          options: profiles.map((p) => ({ value: p.id, label: `${p.name} <${p.email}>` })),
+        },
+      ],
+      submitLabel: "Apply",
+      onSubmit: (v) =>
+        void run(() => api.applyRepoIdentity(project.path, String(v.profile)), "Identity applied and verified.", ["projects", "git", "backups"]),
+    });
+
   return (
     <>
+      {form.dialog}
       <PageHeader
         title="Projects"
-        description="Workspace roots, discovered repositories and registered workspaces. Read-only — projects are not created or changed here."
-        actions={<RefreshButton onClick={refresh} refreshing={q.refreshing || q.loading || details.refreshing} />}
+        description="Workspace roots, discovered repositories and registered workspaces."
+        actions={
+          <div className="action-row">
+            <Button onClick={addWorkspace} disabled={busy}>New workspace</Button>
+            <Button onClick={registerWorkspace} disabled={busy}>Add existing folder</Button>
+            <Button onClick={changeRoot} disabled={busy}>Change root</Button>
+            <RefreshButton onClick={refresh} refreshing={q.refreshing || q.loading || details.refreshing} />
+          </div>
+        }
       />
       {q.error && <ErrorState error={q.error} onRetry={refresh} />}
 
@@ -125,6 +218,43 @@ export function Projects() {
                   <Button icon={<FolderOpen size={14} />} onClick={() => void openFolder(selected.path)}>
                     Open folder
                   </Button>
+                </div>
+                <div className="action-row">
+                  <Button onClick={() => launch(selected)} disabled={busy}>Open in agent</Button>
+                  <Button onClick={() => assign(selected)} disabled={busy}>Assign Git profile</Button>
+                  {selected.isGit && (
+                    <Button onClick={() => applyIdentity(selected)} disabled={busy || profiles.length === 0}>Apply identity to repo</Button>
+                  )}
+                  {!selected.hasSerena && (
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        form.open({
+                          title: `Initialize Serena in ${selected.name}`,
+                          command: "serena project generate-yml",
+                          submitLabel: "Run",
+                          onSubmit: () => change(() => api.serenaInit(selected.path), "Serena task started."),
+                        })
+                      }
+                    >
+                      Initialize Serena
+                    </Button>
+                  )}
+                  {selected.workspaceId && (
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        form.open({
+                          title: `Unregister ${selected.name}?`,
+                          description: "Removes it from DevPilot only. No files are deleted.",
+                          submitLabel: "Unregister",
+                          onSubmit: () => change(() => api.unregisterWorkspace(selected.workspaceId!), "Workspace unregistered."),
+                        })
+                      }
+                    >
+                      Unregister
+                    </Button>
+                  )}
                 </div>
                 {openError && (
                   <Callout tone="error" title="Could not open the folder">

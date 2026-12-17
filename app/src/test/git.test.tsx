@@ -408,13 +408,29 @@ describe("Git & SSH page", () => {
     expect(await screen.findByRole("group", { name: "Git profiles" })).toBeInTheDocument();
   });
 
-  it("exposes no mutation controls", async () => {
-    setBackend(backend({ git_snapshot: () => snapshot(), ssh_diagnostics: () => diagnostics() }));
+  it("changes nothing until the user confirms writing the config", async () => {
+    const calls: string[] = [];
+    const base = backend({ git_snapshot: () => snapshot() });
+    setBackend({ ...base, invoke: <T,>(command: string, args?: Record<string, unknown>) => {
+      calls.push(command);
+      return command === "git_apply_config" ? Promise.resolve("/backup" as T) : base.invoke<T>(command, args);
+    } });
+    const user = userEvent.setup();
     render(<GitSsh />);
     await screen.findByRole("button", { name: /Personal/ });
-    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "");
-    for (const forbidden of [/create/i, /add /i, /generate/i, /delete/i, /edit/i, /copy/i, /login/i, /assign/i, /apply/i, /connect/i, /test connection/i, /install/i]) {
-      expect(names.some((n) => forbidden.test(n)), `unexpected control matching ${forbidden}: ${names.join(" | ")}`).toBe(false);
-    }
+    await user.click(screen.getByRole("button", { name: "Write Git & SSH config" }));
+    expect(calls).not.toContain("git_apply_config");
+    await user.click(screen.getByRole("button", { name: "Write config" }));
+    await waitFor(() => expect(calls).toContain("git_apply_config"));
+  });
+
+  it("requires every field before saving a profile", async () => {
+    setBackend(backend({ git_snapshot: () => snapshot() }));
+    const user = userEvent.setup();
+    render(<GitSsh />);
+    await screen.findByRole("button", { name: /Personal/ });
+    await user.click(screen.getByRole("button", { name: "Add profile" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Fill in every field.");
   });
 });

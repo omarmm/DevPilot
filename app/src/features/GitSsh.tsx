@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GitBranch, KeyRound, PlayCircle, Server } from "lucide-react";
 import { Button, Callout, Card, EmptyState, ErrorState, PageHeader, RefreshButton, SearchInput, SkeletonRows, StatusBadge } from "../components/ui";
+import { useAction, useFormDialog } from "../components/actions";
 import { AppError, api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
-import type { AuthStatus, Health, ProfileStatus, SshDiagnosticsSnapshot } from "../lib/types";
+import type { AuthStatus, Health, ProfileAction, ProfileStatus, SshDiagnosticsSnapshot } from "../lib/types";
+
+/** Same pages as the core's `ssh_key_settings_url`. */
+function keySettingsUrl(host: string): string {
+  return host === "github.com" ? "https://github.com/settings/keys" : `https://${host}/-/profile/keys`;
+}
 
 function toneFor(health: Health): "ok" | "attention" | "error" | "info" {
   if (health === "ok") return "ok";
@@ -16,9 +22,46 @@ function modeString(mode: number | null): string {
   return mode === null ? "—" : `0o${mode.toString(8).padStart(3, "0")}`;
 }
 
-function ProfileDetail({ profile }: { profile: ProfileStatus }) {
+interface ProfileControls {
+  busy: boolean;
+  ghAvailable: boolean;
+  onEdit: () => void;
+  onRemove: () => void;
+  onAction: (action: ProfileAction, success: string) => void;
+  onInstallGh: () => void;
+  onCopyKey: () => void;
+  onOpenKeyPage: () => void;
+}
+
+function ProfileDetail({ profile, controls }: { profile: ProfileStatus; controls: ProfileControls }) {
+  const { busy, onAction } = controls;
   return (
     <div className="card-pad project-details">
+      <div className="action-row">
+        <Button disabled={busy} onClick={controls.onEdit}>Edit</Button>
+        <Button disabled={busy} onClick={controls.onRemove}>Remove</Button>
+        {profile.auth === "ssh" && !profile.privateKeyPresent && (
+          <Button disabled={busy} onClick={() => onAction("generateKey", "Terminal opened. Refresh when it finishes.")}>Generate SSH key</Button>
+        )}
+        {profile.auth === "ssh" && profile.privateKeyPresent && (
+          <>
+            <Button disabled={busy} onClick={() => onAction("addToAgent", "Terminal opened.")}>Add to ssh-agent</Button>
+            <Button disabled={busy} onClick={() => onAction("testSsh", "Terminal opened.")}>Test in terminal</Button>
+          </>
+        )}
+        {profile.publicKey && (
+          <>
+            <Button disabled={busy} onClick={controls.onCopyKey}>Copy public key</Button>
+            <Button disabled={busy} onClick={controls.onOpenKeyPage}>Open key settings</Button>
+          </>
+        )}
+        {profile.auth === "https" && controls.ghAvailable && (
+          <Button disabled={busy} onClick={() => onAction("ghLogin", "Terminal opened. Refresh after signing in.")}>Sign in with GitHub CLI</Button>
+        )}
+        {profile.auth === "https" && !controls.ghAvailable && (
+          <Button disabled={busy} onClick={controls.onInstallGh}>Install GitHub CLI</Button>
+        )}
+      </div>
       <div className="details-actions">
         <span className="tag-row">
           <span className="tag">{profile.host}</span>
@@ -157,6 +200,83 @@ export function GitSsh() {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  const { busy, run } = useAction();
+  const form = useFormDialog();
+  const STALE = ["git", "projects", "overview"];
+
+  const editProfile = (profile: ProfileStatus | null) =>
+    form.open({
+      title: profile ? `Edit ${profile.name}` : "Add Git profile",
+      fields: [
+        { name: "name", label: "Profile name", initial: profile?.name },
+        { name: "gitName", label: "Git user name", initial: profile?.gitName },
+        { name: "email", label: "Commit email", initial: profile?.email },
+        { name: "host", label: "Host", initial: profile?.host ?? "github.com" },
+        { name: "username", label: "Hosting username", initial: profile?.username },
+        {
+          name: "auth",
+          label: "Authentication",
+          type: "select",
+          initial: profile?.auth ?? "ssh",
+          options: [
+            { value: "ssh", label: "SSH key" },
+            { value: "https", label: "HTTPS with GitHub CLI" },
+          ],
+        },
+      ],
+      submitLabel: "Save",
+      validate: (v) =>
+        ["name", "gitName", "email", "host", "username"].some((k) => !String(v[k]).trim()) ? "Fill in every field." : null,
+      onSubmit: (v) =>
+        void run(
+          () =>
+            api.saveProfile(profile?.id ?? null, {
+              name: String(v.name),
+              gitName: String(v.gitName),
+              email: String(v.email),
+              host: String(v.host),
+              username: String(v.username),
+              auth: String(v.auth),
+            }),
+          "Profile saved.",
+          STALE,
+        ),
+    });
+
+  const controlsFor = (profile: ProfileStatus): ProfileControls => ({
+    busy,
+    ghAvailable: q.data?.ghAvailable ?? false,
+    onEdit: () => editProfile(profile),
+    onRemove: () =>
+      form.open({
+        title: `Remove ${profile.name}?`,
+        description: "Removes the profile and its workspace assignments. SSH keys and written config are kept.",
+        submitLabel: "Remove profile",
+        danger: true,
+        onSubmit: () => void run(() => api.removeProfile(profile.id), "Profile removed.", STALE),
+      }),
+    onAction: (action, success) => void run(() => api.profileAction(profile.id, action), success),
+    onInstallGh: () =>
+      form.open({
+        title: "Install GitHub CLI?",
+        command: "apt-get install gh",
+        submitLabel: "Install",
+        onSubmit: () => void run(() => api.installGh(), "Installation started.", STALE),
+      }),
+    onCopyKey: () =>
+      void run(() => navigator.clipboard.writeText(profile.publicKey ?? ""), "Public key copied."),
+    onOpenKeyPage: () => void run(() => api.openUrl(keySettingsUrl(profile.host))),
+  });
+
+  const writeConfig = () =>
+    form.open({
+      title: "Write Git & SSH config",
+      description:
+        "Backs up first, then writes the identity files, the managed include rules in ~/.gitconfig and the SSH aliases in ~/.ssh/config. Text outside DevPilot's blocks is kept.",
+      submitLabel: "Write config",
+      onSubmit: () => void run(() => api.applyGitConfig(), "Configuration written.", [...STALE, "backups"]),
+    });
+
   const data = q.data;
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -184,10 +304,17 @@ export function GitSsh() {
 
   return (
     <>
+      {form.dialog}
       <PageHeader
         title="Git & SSH"
-        description="Git identities, SSH configuration, public keys and authentication health. Read-only — nothing is created or changed here."
-        actions={<RefreshButton onClick={refresh} refreshing={q.refreshing || q.loading} />}
+        description="Git identities, SSH configuration, public keys and authentication health."
+        actions={
+          <div className="action-row">
+            <Button onClick={() => editProfile(null)} disabled={busy}>Add profile</Button>
+            <Button onClick={writeConfig} disabled={busy || !data?.profiles.length}>Write Git &amp; SSH config</Button>
+            <RefreshButton onClick={refresh} refreshing={q.refreshing || q.loading} />
+          </div>
+        }
       />
       {q.error && <ErrorState error={q.error} onRetry={refresh} />}
       {q.loading && (
@@ -304,7 +431,7 @@ export function GitSsh() {
 
               <Card className="project-details-card" title={selected?.name ?? "Profile details"} subtitle={selected?.id}>
                 {selected ? (
-                  <ProfileDetail profile={selected} />
+                  <ProfileDetail profile={selected} controls={controlsFor(selected)} />
                 ) : (
                   <EmptyState icon={<GitBranch size={20} />} title="Select a profile">
                     Choose a Git profile to see its details.

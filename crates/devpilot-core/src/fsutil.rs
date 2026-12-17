@@ -35,6 +35,20 @@ pub fn atomic_write(path: &Path, content: &[u8], mode: u32) -> CoreResult<()> {
 /// Replace the text between `begin` and `end` markers (inclusive) with `block`,
 /// or append `block` when no markers exist. Refuses to touch a file that contains
 /// only one of the markers, or markers in the wrong order.
+/// Write a user-owned config file. A symlinked dotfile is updated at its target
+/// instead of being replaced, and an existing file keeps its permissions.
+pub fn write_preserving(path: &Path, content: &[u8], default_mode: u32) -> CoreResult<()> {
+    let target = match fs::canonicalize(path) {
+        Ok(target) => target,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => path.to_path_buf(),
+        Err(err) => return Err(err.into()),
+    };
+    let mode = fs::metadata(&target)
+        .map(|m| m.permissions().mode() & 0o777)
+        .unwrap_or(default_mode);
+    atomic_write(&target, content, mode)
+}
+
 pub fn replace_managed_block(
     existing: &str,
     begin: &str,

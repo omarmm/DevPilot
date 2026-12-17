@@ -135,6 +135,17 @@ export interface RepoStatus {
   userEmail: string | null;
 }
 
+export type ProfileAction = "generateKey" | "addToAgent" | "testSsh" | "ghLogin";
+
+export interface ProfileInput {
+  name: string;
+  gitName: string;
+  email: string;
+  host: string;
+  username: string;
+  auth: string;
+}
+
 export interface AuthStatus {
   health: Health;
   label: string;

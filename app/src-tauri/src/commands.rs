@@ -1,7 +1,9 @@
 use devpilot_core::adapters::systemd::ServiceAction;
 use devpilot_core::config::Config;
+use devpilot_core::domain::gitconfig::ProfileInput;
 use devpilot_core::error::{CoreError, CoreResult};
 use devpilot_core::tasks::{TaskId, TaskSnapshot};
+use devpilot_core::usecases::git_actions::ProfileAction;
 use devpilot_core::usecases::{self, Ctx};
 use serde::Serialize;
 use serde_json::Value;
@@ -192,6 +194,128 @@ pub async fn database_create_access(
     };
     blocking(&state, move |ctx| {
         usecases::databases::create_access(&ctx, request)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn workspace_set_root(state: State<'_, AppState>, path: String) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::project_actions::set_workspace_root(&ctx, &path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn workspace_create(state: State<'_, AppState>, name: String) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::project_actions::create_workspace(&ctx, &name)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn workspace_register(
+    state: State<'_, AppState>,
+    path: String,
+    name: String,
+) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::project_actions::register_workspace(&ctx, &path, &name)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn workspace_unregister(state: State<'_, AppState>, id: String) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::project_actions::unregister_workspace(&ctx, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn workspace_assign(
+    state: State<'_, AppState>,
+    path: String,
+    profile_id: Option<String>,
+) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::project_actions::assign_profile(&ctx, &path, profile_id.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn project_launch_agent(
+    state: State<'_, AppState>,
+    path: String,
+    agent_id: String,
+) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::project_actions::launch_agent(&ctx, &path, &agent_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn project_serena_init(state: State<'_, AppState>, path: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::project_actions::serena_init(&ctx, &path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn profile_save(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    profile: ProfileInput,
+) -> CoreResult<String> {
+    blocking(&state, move |ctx| {
+        usecases::git_actions::save_profile(&ctx, id.as_deref(), &profile)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn profile_remove(state: State<'_, AppState>, id: String) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::git_actions::remove_profile(&ctx, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn profile_action(
+    state: State<'_, AppState>,
+    id: String,
+    action: ProfileAction,
+) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::git_actions::profile_action(&ctx, &id, action)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn gh_install(state: State<'_, AppState>) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| usecases::git_actions::install_gh(&ctx)).await
+}
+
+#[tauri::command]
+pub async fn git_apply_config(state: State<'_, AppState>) -> CoreResult<String> {
+    blocking(&state, move |ctx| usecases::git_actions::apply_config(&ctx)).await
+}
+
+#[tauri::command]
+pub async fn repo_apply_identity(
+    state: State<'_, AppState>,
+    path: String,
+    profile_id: String,
+) -> CoreResult<String> {
+    blocking(&state, move |ctx| {
+        usecases::git_actions::apply_repo_identity(&ctx, &path, &profile_id)
     })
     .await
 }

@@ -1,6 +1,6 @@
 use std::fs::{self, OpenOptions};
 use std::io::Read;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::Ctx;
 use crate::error::{CoreError, CoreResult};
+use crate::fsutil::atomic_write;
 use crate::tasks::{TaskContext, TaskId};
 
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
@@ -128,6 +129,85 @@ fn read_manifest(path: &Path) -> CoreResult<(Option<usize>, Vec<String>, &'stati
         .collect();
     let count = copied.len();
     Ok((Some(count), copied, "valid"))
+}
+
+/// Files every safety backup covers, relative to the home directory.
+const SAFETY_TARGETS: &[&str] = &[
+    ".gitconfig",
+    ".ssh/config",
+    ".bashrc",
+    ".zshrc",
+    ".config/linux-work-setup/config.json",
+];
+
+/// Local time as `%Y%m%d-%H%M%S-%f`, the classic app's backup directory name.
+fn timestamp_id() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let seconds = now.as_secs() as libc::time_t;
+    // SAFETY: an all-zero `tm` is valid and `localtime_r` only writes to it.
+    let tm = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&seconds, &mut tm);
+        tm
+    };
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}-{:06}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec,
+        now.subsec_micros()
+    )
+}
+
+fn copy_private(source: &Path, target: &Path) -> CoreResult<()> {
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(target, b"")?;
+    fs::set_permissions(target, fs::Permissions::from_mode(0o600))?;
+    fs::write(target, fs::read(source)?)?;
+    Ok(())
+}
+
+/// Snapshot the files DevPilot may change, plus `extra` absolute paths, in the
+/// classic app's format. Returns the backup directory.
+pub fn create(ctx: &Ctx, extra: &[PathBuf]) -> CoreResult<PathBuf> {
+    let root = ctx.paths.backup_dir();
+    fs::create_dir_all(&root)?;
+    let dest = root.join(timestamp_id());
+    fs::create_dir(&dest)?;
+    fs::set_permissions(&dest, fs::Permissions::from_mode(0o700))?;
+    let mut items = Vec::new();
+    for rel in SAFETY_TARGETS {
+        let source = ctx.paths.home().join(rel);
+        let exists = source.is_file();
+        let mut item = json!({"path": rel, "exists": exists, "copied": false});
+        if exists {
+            copy_private(&source, &dest.join(rel))?;
+            item["copied"] = json!(true);
+            item["backup_path"] = json!(rel);
+        }
+        items.push(item);
+    }
+    for (index, source) in extra.iter().enumerate() {
+        let exists = source.is_file();
+        let mut item = json!({"path": source.to_string_lossy(), "exists": exists, "copied": false});
+        if let (true, Some(name)) = (exists, source.file_name()) {
+            let rel = format!("extra/{index}-{}", name.to_string_lossy());
+            copy_private(source, &dest.join(&rel))?;
+            item["copied"] = json!(true);
+            item["backup_path"] = json!(rel);
+        }
+        items.push(item);
+    }
+    let manifest = serde_json::to_string_pretty(&json!({ "items": items }))?;
+    atomic_write(&dest.join("manifest.json"), manifest.as_bytes(), 0o600)?;
+    Ok(dest)
 }
 
 /// Task kind and resource key shared by every operation that writes to backups.
