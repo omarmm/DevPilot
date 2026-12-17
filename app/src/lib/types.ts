@@ -146,6 +146,20 @@ export interface ProfileInput {
   auth: string;
 }
 
+export type ClaudeMemAction = "installClaudeCode" | "installOpenCode" | "disableTelemetry";
+export type SerenaAction = "configure" | "enable" | "disable";
+
+export interface UsageReport {
+  command: string;
+  output: string;
+  summary: {
+    rows: number;
+    tokens: Record<string, number>;
+    costUsd: number | null;
+    unpricedModels: string[];
+  } | null;
+}
+
 export interface AuthStatus {
   health: Health;
   label: string;

@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { ExternalLink, Wrench } from "lucide-react";
-import { Card, Callout, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
+import { useAction, useFormDialog, useTaskBusy } from "../components/actions";
+import { Button, Card, Callout, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
-import type { Health, ToolStatus } from "../lib/types";
+import type { ClaudeMemAction, Health, SerenaAction, ToolStatus, UsageReport } from "../lib/types";
 
 const AGENT_NAMES: Record<string, string> = {
   claude: "Claude Code",
@@ -12,7 +13,7 @@ const AGENT_NAMES: Record<string, string> = {
   copilot: "GitHub Copilot CLI",
 };
 
-function ToolCard({ tool }: { tool: ToolStatus }) {
+function ToolCard({ tool, actions }: { tool: ToolStatus; actions: ReactNode }) {
   const configuredNames = tool.configuredIn.map((id) => AGENT_NAMES[id] ?? id);
   return (
     <Card
@@ -33,6 +34,7 @@ function ToolCard({ tool }: { tool: ToolStatus }) {
           <dt>Agent configuration</dt>
           <dd>{configuredNames.length ? configuredNames.join(", ") : "No supported declaration detected"}</dd>
         </dl>
+        <div className="action-row">{actions}</div>
         <div className="details-actions">
           <span className="row-sub">Project documentation</span>
           <a className="btn btn-sm" href={tool.docs} target="_blank" rel="noreferrer">
@@ -44,6 +46,13 @@ function ToolCard({ tool }: { tool: ToolStatus }) {
   );
 }
 
+function installCommand(tool: ToolStatus): string {
+  const spec = tool.install;
+  if (spec.kind === "vendorScript") return spec.command;
+  if (spec.kind === "argv") return (tool.health === "ok" ? spec.upgrade : spec.install).join(" ");
+  return spec.argv.join(" ");
+}
+
 function workerHealth(port: number | null): Health {
   return port === null ? "missing" : "ok";
 }
@@ -53,12 +62,89 @@ export function Toolkit() {
   const data = q.data;
   const installed = useMemo(() => data?.tools.filter((tool) => tool.health === "ok").length ?? 0, [data]);
   const configured = useMemo(() => data?.tools.filter((tool) => tool.configuredIn.length > 0).length ?? 0, [data]);
+  const { busy, run } = useAction();
+  const form = useFormDialog();
+  const working = useTaskBusy("toolkit") || busy;
+  const [report, setReport] = useState<UsageReport | null>(null);
+  const STALE = ["toolkit", "agents"];
+
+  const install = (tool: ToolStatus) =>
+    form.open({
+      title: `${tool.health === "ok" ? "Update" : "Install"} ${tool.name}?`,
+      command: installCommand(tool),
+      submitLabel: "Run",
+      onSubmit: () => void run(() => api.installTool(tool.id), "Installation started.", STALE),
+    });
+  const claudeMem = (action: ClaudeMemAction, title: string, args: string) =>
+    form.open({
+      title,
+      description: "Opens a terminal. claude-mem asks its own questions there; DevPilot chooses nothing for you.",
+      command: `npx --yes claude-mem ${args}`,
+      submitLabel: "Open terminal",
+      onSubmit: () => void run(() => api.claudeMem(action), "Terminal opened. Refresh when it finishes."),
+    });
+  const rtk = () =>
+    form.open({
+      title: "Set up RTK for an agent",
+      description: "Backs up the agent's files, runs rtk init, then shows what RTK reports. Restart the agent afterwards.",
+      fields: [
+        {
+          name: "client",
+          label: "Agent",
+          type: "select",
+          options: ["claude", "opencode", "codex"].map((id) => ({ value: id, label: AGENT_NAMES[id]! })),
+        },
+      ],
+      submitLabel: "Set up",
+      onSubmit: (v) => void run(() => api.configureRtk(String(v.client)), "RTK setup started.", [...STALE, "backups"]),
+    });
+  const serena = (action: SerenaAction, title: string) =>
+    form.open({
+      title,
+      description: "Edits only mcp.serena in OpenCode's opencode.json, after a backup. Restart OpenCode afterwards.",
+      submitLabel: "Save",
+      onSubmit: () => void run(() => api.serenaOpencode(action), "OpenCode config updated.", [...STALE, "backups"]),
+    });
+  const usage = (kind: string) => {
+    setReport(null);
+    void run(async () => setReport(await api.usageReport(kind)));
+  };
+
+  const actionsFor = (tool: ToolStatus) => {
+    switch (tool.id) {
+      case "claude-mem":
+        return (
+          <>
+            <Button disabled={working} onClick={() => claudeMem("installClaudeCode", "Install claude-mem", "install")}>Set up for Claude Code</Button>
+            <Button disabled={working} onClick={() => claudeMem("installOpenCode", "Install claude-mem for OpenCode", "install --ide opencode")}>Set up for OpenCode</Button>
+            <Button disabled={working} onClick={() => claudeMem("disableTelemetry", "Disable claude-mem telemetry", "telemetry disable")}>Disable telemetry</Button>
+          </>
+        );
+      default:
+        return (
+          <>
+            <Button disabled={working || !tool.installerAvailable} onClick={() => install(tool)}>
+              {tool.health === "ok" ? "Update" : "Install"}
+            </Button>
+            {tool.id === "rtk" && tool.health === "ok" && <Button disabled={working} onClick={rtk}>Set up for an agent</Button>}
+            {tool.id === "serena" && (
+              <>
+                <Button disabled={working} onClick={() => serena("configure", "Add Serena to OpenCode?")}>Add to OpenCode</Button>
+                <Button disabled={working} onClick={() => serena("enable", "Enable Serena in OpenCode?")}>Enable</Button>
+                <Button disabled={working} onClick={() => serena("disable", "Disable Serena in OpenCode?")}>Disable</Button>
+              </>
+            )}
+          </>
+        );
+    }
+  };
 
   return (
     <>
+      {form.dialog}
       <PageHeader
         title="Developer Toolkit"
-        description="Local developer utilities, executable versions, agent declarations and claude-mem worker discovery. Read-only — DevPilot does not install, update or change tool configuration here."
+        description="Local developer utilities, executable versions, agent declarations and claude-mem worker discovery."
         actions={<RefreshButton onClick={() => void q.refresh()} refreshing={q.refreshing || q.loading} />}
       />
       {q.error && <ErrorState error={q.error} onRetry={() => void q.refresh()} />}
@@ -75,8 +161,39 @@ export function Toolkit() {
             An agent declaration means a supported local configuration marker was found. It does not prove the tool can authenticate, connect or run successfully. ccusage may be available on demand through npx without a global executable.
           </Callout>
           <div className="tiles">
-            {data.tools.map((tool) => <ToolCard key={tool.id} tool={tool} />)}
+            {data.tools.map((tool) => <ToolCard key={tool.id} tool={tool} actions={actionsFor(tool)} />)}
           </div>
+          <Card title="Usage reports" subtitle="Read from your local agent logs by ccusage and RTK.">
+            <div className="card-pad project-details">
+              <div className="action-row">
+                <Button disabled={busy} onClick={() => usage("daily")}>Daily</Button>
+                <Button disabled={busy} onClick={() => usage("weekly")}>Weekly</Button>
+                <Button disabled={busy} onClick={() => usage("session")}>Sessions</Button>
+                <Button disabled={busy} onClick={() => usage("rtk")}>RTK savings</Button>
+              </div>
+              {report && (
+                <>
+                  <p className="row-sub mono selectable">{report.command}</p>
+                  {report.summary ? (
+                    <dl className="facts">
+                      <dt>Rows</dt>
+                      <dd>{report.summary.rows}</dd>
+                      {Object.entries(report.summary.tokens).map(([name, value]) => (
+                        <Fragment key={name}>
+                          <dt>{name}</dt>
+                          <dd>{value.toLocaleString("en-US")}</dd>
+                        </Fragment>
+                      ))}
+                      <dt>Cost</dt>
+                      <dd>{report.summary.costUsd === null ? "Unavailable, not zero" : `$${report.summary.costUsd.toFixed(4)} (as reported)`}</dd>
+                    </dl>
+                  ) : (
+                    <pre className="command-preview selectable">{report.output}</pre>
+                  )}
+                </>
+              )}
+            </div>
+          </Card>
           <Card
             title="claude-mem worker"
             subtitle="Local data directory and loopback health probe."

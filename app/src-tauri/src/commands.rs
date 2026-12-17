@@ -4,6 +4,7 @@ use devpilot_core::domain::gitconfig::ProfileInput;
 use devpilot_core::error::{CoreError, CoreResult};
 use devpilot_core::tasks::{TaskId, TaskSnapshot};
 use devpilot_core::usecases::git_actions::ProfileAction;
+use devpilot_core::usecases::toolkit_actions::{ClaudeMemAction, SerenaAction};
 use devpilot_core::usecases::{self, Ctx};
 use serde::Serialize;
 use serde_json::Value;
@@ -316,6 +317,57 @@ pub async fn repo_apply_identity(
 ) -> CoreResult<String> {
     blocking(&state, move |ctx| {
         usecases::git_actions::apply_repo_identity(&ctx, &path, &profile_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn agent_install(state: State<'_, AppState>, id: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::toolkit_actions::install_agent(&ctx, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn tool_install(state: State<'_, AppState>, id: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::toolkit_actions::install_tool(&ctx, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn claude_mem_run(state: State<'_, AppState>, action: ClaudeMemAction) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::toolkit_actions::claude_mem(&ctx, action)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rtk_configure(state: State<'_, AppState>, client: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::toolkit_actions::configure_rtk(&ctx, &client)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn serena_opencode(state: State<'_, AppState>, action: SerenaAction) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::toolkit_actions::serena_opencode(&ctx, action)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn usage_report(
+    state: State<'_, AppState>,
+    kind: String,
+) -> CoreResult<usecases::toolkit_actions::UsageReport> {
+    blocking(&state, move |ctx| {
+        usecases::toolkit_actions::usage_report(&ctx, &kind)
     })
     .await
 }

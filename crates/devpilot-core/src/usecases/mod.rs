@@ -18,6 +18,7 @@ pub mod overview;
 pub mod project_actions;
 pub mod projects;
 pub mod toolkit;
+pub mod toolkit_actions;
 
 #[derive(Clone)]
 pub struct Ctx {

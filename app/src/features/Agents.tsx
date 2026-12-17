@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Bot, ExternalLink, PlugZap } from "lucide-react";
-import { Card, Callout, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
+import { useAction, useFormDialog, useTaskBusy } from "../components/actions";
+import { Button, Card, Callout, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import type { AgentConfigFile, AgentStatus, Health, Integration } from "../lib/types";
@@ -24,7 +25,14 @@ function configHealth(file: AgentConfigFile): Health {
   return "missing";
 }
 
-function AgentCard({ agent }: { agent: AgentStatus }) {
+interface AgentControls {
+  busy: boolean;
+  curlAvailable: boolean;
+  onInstall: () => void;
+  onLaunch: () => void;
+}
+
+function AgentCard({ agent, controls }: { agent: AgentStatus; controls: AgentControls }) {
   return (
     <Card
       title={<span className="inline-title"><Bot size={16} /> {agent.name}</span>}
@@ -43,6 +51,14 @@ function AgentCard({ agent }: { agent: AgentStatus }) {
           <dd>{agent.binary.path ? "Executable detected" : "No executable detected"}</dd>
         </dl>
         {agent.note && <Callout tone="info">{agent.note}</Callout>}
+        <div className="action-row">
+          <Button disabled={controls.busy || !controls.curlAvailable} onClick={controls.onInstall}>
+            {agent.binary.path ? "Reinstall or update" : "Install"}
+          </Button>
+          {agent.binary.path && (
+            <Button disabled={controls.busy} onClick={controls.onLaunch}>Open in terminal</Button>
+          )}
+        </div>
         <div className="details-actions">
           <span className="row-sub">Vendor documentation</span>
           <a className="btn btn-sm" href={agent.docs} target="_blank" rel="noreferrer">
@@ -88,13 +104,38 @@ function AgentCard({ agent }: { agent: AgentStatus }) {
 export function Agents() {
   const q = useQuery("agents", api.agents);
   const data = q.data;
+  const info = useQuery("appInfo", api.appInfo);
+  const { busy, run } = useAction();
+  const form = useFormDialog();
+  const installing = useTaskBusy("agent");
+  const controlsFor = (agent: AgentStatus): AgentControls => ({
+    busy: busy || installing,
+    curlAvailable: data?.curlAvailable ?? false,
+    onInstall: () =>
+      form.open({
+        title: `Install ${agent.name}?`,
+        description: `Runs ${agent.vendor}'s installer as your user. Review the command first.`,
+        command: agent.installCommand,
+        submitLabel: "Install",
+        onSubmit: () => void run(() => api.installAgent(agent.id), "Installation started.", ["agents"]),
+      }),
+    onLaunch: () =>
+      form.open({
+        title: `Open ${agent.name}`,
+        fields: [{ name: "path", label: "Folder", initial: info.data?.home ?? "" }],
+        submitLabel: "Open",
+        validate: (v) => (String(v.path).startsWith("/") ? null : "Enter the full folder path."),
+        onSubmit: (v) => void run(() => api.launchAgent(String(v.path), agent.id), "Terminal opened."),
+      }),
+  });
   const installed = useMemo(() => data?.agents.filter((agent) => agent.binary.path !== null).length ?? 0, [data]);
 
   return (
     <>
+      {form.dialog}
       <PageHeader
         title="AI Agents"
-        description="Installed coding agents, executable versions and locally detected integration declarations. Read-only — DevPilot does not install, launch or change agent configuration here."
+        description="Installed coding agents, executable versions and locally detected integration declarations."
         actions={<RefreshButton onClick={() => void q.refresh()} refreshing={q.refreshing || q.loading} />}
       />
       {q.error && <ErrorState error={q.error} onRetry={() => void q.refresh()} />}
@@ -111,11 +152,11 @@ export function Agents() {
             An integration marked Configured means a supported local declaration or plugin marker was found. It does not prove that an MCP server is running, authenticated or reachable.
           </Callout>
           <div className="tiles">
-            {data.agents.map((agent) => <AgentCard key={agent.id} agent={agent} />)}
+            {data.agents.map((agent) => <AgentCard key={agent.id} agent={agent} controls={controlsFor(agent)} />)}
           </div>
           {!data.curlAvailable && (
             <Callout tone="attention" title="curl is unavailable">
-              Agent discovery still works, but curl-dependent setup workflows are unavailable. Setup actions are intentionally outside this read-only phase.
+              Agent discovery still works, but curl-dependent setup workflows are unavailable.
             </Callout>
           )}
         </>
