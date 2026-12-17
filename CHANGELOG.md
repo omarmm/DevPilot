@@ -6,6 +6,11 @@ All notable DevPilot preview releases are documented here.
 
 ### DevPilot (Tauri) — Phase 3
 - Delete one old safety backup at a time from Backup & Migration, after confirmation. The newest backup and backups with unreadable manifests need an extra acknowledgement. Nothing is deleted automatically.
+- Install and update packages, install database servers, control their services and create local database accounts, each after confirmation.
+- Create, register and unregister workspaces, assign Git profiles, open a project in an agent and initialize Serena.
+- Add, edit and remove Git profiles; generate, load, copy and test SSH keys; sign in with GitHub CLI; write the Git and SSH configuration; apply an identity to one repository with rollback.
+- Install agents and tools, set up RTK, Serena (OpenCode) and claude-mem, and run ccusage and RTK usage reports.
+- Create safety backups and export or import the v1 workstation bundle. Import restores only files the format defines into the home directory.
 - Sync `package-lock.json` with the pinned Tauri versions so `npm ci` works again.
 
 

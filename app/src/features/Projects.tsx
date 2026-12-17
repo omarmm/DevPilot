@@ -13,13 +13,13 @@ const AGENT_CHOICES = [
   { value: "copilot", label: "GitHub Copilot CLI" },
 ];
 
-function ProjectTags({ project }: { project: Project }) {
+function ProjectTags({ project, profileName }: { project: Project; profileName: (id: string) => string }) {
   return (
     <span className="tag-row">
       <span className="tag">{project.isGit ? "Git" : "Not a repository"}</span>
       <span className="tag">{project.workspaceId ? "Registered workspace" : "Discovered project"}</span>
       {project.hasSerena && <span className="tag">Serena</span>}
-      {project.gitProfileId && <span className="tag">{project.gitProfileId}</span>}
+      {project.gitProfileId && <span className="tag">{profileName(project.gitProfileId)}</span>}
     </span>
   );
 }
@@ -32,6 +32,7 @@ export function Projects() {
   const { busy, run } = useAction();
   const form = useFormDialog();
   const profiles = git.data?.profiles ?? [];
+  const profileName = (id: string) => profiles.find((p) => p.id === id)?.name ?? id;
   const change = (action: () => Promise<unknown>, success: string) => void run(action, success, ["projects", "git", "overview"]);
 
   const data = q.data;
@@ -167,7 +168,7 @@ export function Projects() {
                   <div className="row-title mono selectable">{root.path}</div>
                   <div className="row-sub">
                     {root.primary ? "Primary root" : "Additional root"}
-                    {root.gitProfileId ? ` · Git profile ${root.gitProfileId}` : " · No Git profile assigned"}
+                    {root.gitProfileId ? ` · Git profile ${profileName(root.gitProfileId)}` : " · No Git profile assigned"}
                   </div>
                 </div>
                 <span className="tag-row">
@@ -204,7 +205,7 @@ export function Projects() {
                     <span className="row-title">{project.name}</span>
                     <span className="row-sub mono">{project.path}</span>
                   </span>
-                  <ProjectTags project={project} />
+                  <ProjectTags project={project} profileName={profileName} />
                 </button>
               ))}
             </div>
@@ -214,7 +215,7 @@ export function Projects() {
             {selected ? (
               <div className="card-pad project-details">
                 <div className="details-actions">
-                  <ProjectTags project={selected} />
+                  <ProjectTags project={selected} profileName={profileName} />
                   <Button icon={<FolderOpen size={14} />} onClick={() => void openFolder(selected.path)}>
                     Open folder
                   </Button>
@@ -267,7 +268,7 @@ export function Projects() {
                   <dt>Git repository</dt>
                   <dd>{selected.isGit ? "Yes" : "No"}</dd>
                   <dt>Git profile</dt>
-                  <dd className="mono selectable">{selected.gitProfileId ?? "—"}</dd>
+                  <dd className="selectable">{selected.gitProfileId ? profileName(selected.gitProfileId) : "—"}</dd>
                   <dt>Serena</dt>
                   <dd>{selected.hasSerena ? "Present" : "Not present"}</dd>
                   <dt>Workspace root</dt>
