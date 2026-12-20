@@ -22,8 +22,8 @@ use crate::tasks::TaskId;
 
 const FORMAT: &str = "devpilot-workstation";
 const VERSION: u64 = 1;
-const CONFIG: &str = ".config/linux-work-setup/config.json";
-const PROFILE_DIR: &str = ".config/linux-work-setup/git-profiles";
+pub(super) const CONFIG: &str = ".config/linux-work-setup/config.json";
+pub(super) const PROFILE_DIR: &str = ".config/linux-work-setup/git-profiles";
 const FILES: &[&str] = &[
     CONFIG,
     ".gitconfig",
@@ -40,7 +40,7 @@ const MAX_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
 /// Reports progress and returns an error once the user cancels.
 pub type Progress<'a> = &'a mut dyn FnMut(&str) -> CoreResult<()>;
 
-fn zip_error(err: zip::result::ZipError) -> CoreError {
+pub(super) fn zip_error(err: zip::result::ZipError) -> CoreError {
     CoreError::invalid(format!("The bundle could not be processed: {err}"))
 }
 
@@ -295,16 +295,16 @@ fn write_bundle(
     Ok(manifest)
 }
 
-struct Bundle {
-    archive: ZipArchive<File>,
-    source_home: String,
-    created_at: String,
+pub(super) struct Bundle {
+    pub(super) archive: ZipArchive<File>,
+    pub(super) source_home: String,
+    pub(super) created_at: String,
     /// `home/` members that are part of the format.
-    config: Vec<String>,
+    pub(super) config: Vec<String>,
     /// `workspaces/` members.
-    projects: Vec<String>,
+    pub(super) projects: Vec<String>,
     /// Members that will never be restored.
-    ignored: Vec<String>,
+    pub(super) ignored: Vec<String>,
 }
 
 /// Only the files the format defines may be restored into the home directory,
@@ -326,7 +326,7 @@ fn plain_relative(name: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_)))
 }
 
-fn read_member(archive: &mut ZipArchive<File>, name: &str) -> CoreResult<Vec<u8>> {
+pub(super) fn read_member(archive: &mut ZipArchive<File>, name: &str) -> CoreResult<Vec<u8>> {
     let member = archive.by_name(name).map_err(zip_error)?;
     if member.size() > MAX_CONFIG_BYTES {
         return Err(CoreError::invalid(format!("{name} is unexpectedly large.")));
@@ -337,7 +337,7 @@ fn read_member(archive: &mut ZipArchive<File>, name: &str) -> CoreResult<Vec<u8>
 }
 
 /// Validate the whole archive before anything is read from it.
-fn open_bundle(path: &Path) -> CoreResult<Bundle> {
+pub(super) fn open_bundle(path: &Path) -> CoreResult<Bundle> {
     let file = File::open(path).map_err(|_| CoreError::not_found("The bundle was not found."))?;
     let mut archive = ZipArchive::new(file)
         .map_err(|_| CoreError::invalid("Not a DevPilot workstation backup."))?;
@@ -398,7 +398,7 @@ fn open_bundle(path: &Path) -> CoreResult<Bundle> {
 }
 
 /// Where projects will be restored: the bundle's workspace root mapped to this home.
-fn restore_root(bundle: &mut Bundle, home: &Path) -> CoreResult<PathBuf> {
+pub(super) fn restore_root(bundle: &mut Bundle, home: &Path) -> CoreResult<PathBuf> {
     let config = if bundle.config.iter().any(|m| m == CONFIG) {
         read_member(&mut bundle.archive, &format!("home/{CONFIG}"))
             .ok()
@@ -472,7 +472,7 @@ pub fn inspect(ctx: &Ctx, path: &str) -> CoreResult<BundlePreview> {
     })
 }
 
-fn restored_text(
+pub(super) fn restored_text(
     relative: &str,
     text: String,
     target: &Path,
@@ -495,7 +495,7 @@ fn restored_text(
 }
 
 /// Fail if any existing part of `target` below `base` is a symlink.
-fn reject_symlinks(base: &Path, target: &Path) -> CoreResult<()> {
+pub(super) fn reject_symlinks(base: &Path, target: &Path) -> CoreResult<()> {
     let mut current = base.to_path_buf();
     for part in target.strip_prefix(base).unwrap_or(target).components() {
         current.push(part);
@@ -603,7 +603,7 @@ pub fn restore_bundle(ctx: &Ctx, path: &Path, progress: Progress<'_>) -> CoreRes
     })
 }
 
-fn absolute(path: &str) -> CoreResult<PathBuf> {
+pub(super) fn absolute(path: &str) -> CoreResult<PathBuf> {
     let path = PathBuf::from(path);
     if !path.is_absolute() {
         return Err(CoreError::invalid("Choose an absolute file path."));

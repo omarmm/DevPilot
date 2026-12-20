@@ -258,8 +258,21 @@ pub fn apply_config(ctx: &Ctx) -> CoreResult<String> {
         &gitconfig::include_block(&entries)?,
     )?;
     let ssh_path = ctx.paths.ssh_config();
-    let new_ssh = if profiles.iter().any(|p| p.auth == "ssh") {
-        let block = gitconfig::ssh_alias_block(&profiles, |key| {
+    // Hosts the user defined outside the managed block are theirs; do not shadow them.
+    let own_hosts: std::collections::HashSet<String> = crate::domain::merge::ssh_blocks(
+        &crate::domain::merge::without_ssh_block(&read_or_empty(&ssh_path)?),
+    )
+    .into_iter()
+    .flat_map(|b| b.names)
+    .map(|n| n.to_lowercase())
+    .collect();
+    let generated: Vec<_> = profiles
+        .iter()
+        .filter(|p| !own_hosts.contains(&p.host_alias.to_lowercase()))
+        .cloned()
+        .collect();
+    let new_ssh = if generated.iter().any(|p| p.auth == "ssh") {
+        let block = gitconfig::ssh_alias_block(&generated, |key| {
             ctx.paths.expand(key).to_string_lossy().into_owned()
         })?;
         Some(replace_managed_block(

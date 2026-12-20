@@ -32,7 +32,7 @@ describe("Backup & Migration discovery", () => {
     expect(screen.getByText(/Private SSH keys, credential stores and tokens/)).toBeInTheDocument();
   });
 
-  it("previews a bundle and restores only after confirmation", async () => {
+  it("reviews each difference and imports only what stays ticked", async () => {
     const calls: string[] = [];
     const base = createMockBackend({ latency: 0 });
     setBackend({ ...base, invoke: <T,>(command: string, args?: Record<string, unknown>) => {
@@ -43,10 +43,14 @@ describe("Backup & Migration discovery", () => {
     render(<BackupMigration />);
     await user.click(await screen.findByRole("button", { name: "Import bundle" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/Project api: 12 files/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Kept your \[core\] section/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("checkbox", { name: /Recommended: Add Git profile/ })).toBeChecked();
+    expect(within(dialog).getByRole("checkbox", { name: /Optional: Use the bundle's/ })).not.toBeChecked();
+    expect(calls).not.toContain("migration_apply");
+    await user.click(within(dialog).getByRole("checkbox", { name: /Add SSH host prod/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Import selected" }));
+    await waitFor(() => expect(calls).toContain("migration_apply"));
     expect(calls).not.toContain("migration_import");
-    await user.click(within(dialog).getByRole("button", { name: "Restore" }));
-    await waitFor(() => expect(calls).toContain("migration_import"));
   });
 
   it("deletes only the chosen older backup after confirmation", async () => {

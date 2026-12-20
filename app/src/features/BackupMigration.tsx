@@ -100,31 +100,46 @@ export function BackupMigration() {
     void run(async () => {
       const path = await api.chooseBundle();
       if (!path) return;
-      const preview = await api.inspectBundle(path);
+      const plan = await api.planImport(path);
+      if (plan.items.length === 0) {
+        form.open({
+          title: "Nothing to import",
+          description: `This machine already has everything in the bundle from ${plan.sourceHome || "an unknown machine"}.${plan.notes.length ? ` ${plan.notes.join(" ")}` : ""}`,
+          submitLabel: "Close",
+          onSubmit: () => undefined,
+        });
+        return;
+      }
       form.open({
-        title: "Restore this bundle?",
-        danger: true,
+        title: "Review what to import",
         description: (
           <>
-            From {preview.sourceHome || "an unknown machine"}, created {preview.createdAt || "at an unknown time"}. Every file that
-            will be overwritten is backed up first, and secrets already on this machine are kept.
-            <ul className="warning-list">
-              {preview.config.map((file) => (
-                <li key={file} className="mono">{file}</li>
-              ))}
-              {preview.projects.map((project) => (
-                <li key={project.name}>
-                  Project {project.name}: {project.files} files
-                </li>
-              ))}
-            </ul>
-            {preview.workspaceRoot && <>Projects are restored into {preview.workspaceRoot}. </>}
-            {preview.ignored.length > 0 && <>Not restored (outside the bundle format): {preview.ignored.join(", ")}. </>}
-            Only import bundles you made yourself.
+            From {plan.sourceHome || "an unknown machine"}, created {plan.createdAt || "at an unknown time"}. Nothing here replaces what you already
+            have. Recommended changes are ticked; untick anything you want to skip. A safety backup is made first. Only import bundles you made yourself.
+            {plan.notes.length > 0 && (
+              <ul className="warning-list">
+                {plan.notes.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            )}
           </>
         ),
-        submitLabel: "Restore",
-        onSubmit: () => void startBundleTask(() => api.importBundle(path)),
+        fields: plan.items.map((item) => ({
+          name: item.id,
+          label: `${item.recommended ? "Recommended: " : "Optional: "}${item.title}`,
+          type: "checkbox" as const,
+          initial: item.recommended,
+          help: [item.reason, item.warning ? `Warning: ${item.warning}` : "", item.detail].filter(Boolean).join("\n"),
+        })),
+        submitLabel: "Import selected",
+        onSubmit: (values) =>
+          void startBundleTask(() =>
+            api.applyImport(
+              path,
+              plan.items.filter((item) => values[item.id] === true).map((item) => item.id),
+            ),
+          ),
       });
     });
 

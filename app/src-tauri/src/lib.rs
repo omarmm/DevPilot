@@ -101,6 +101,8 @@ pub fn run() {
             commands::backups_create,
             commands::migration_export,
             commands::migration_inspect,
+            commands::migration_plan,
+            commands::migration_apply,
             commands::migration_import,
             commands::tasks_list,
             commands::task_cancel,

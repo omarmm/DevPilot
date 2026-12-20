@@ -169,6 +169,24 @@ export interface BundlePreview {
   ignored: string[];
 }
 
+export interface PlanItem {
+  id: string;
+  kind: string;
+  title: string;
+  detail: string;
+  recommended: boolean;
+  reason: string;
+  warning: string | null;
+}
+
+export interface ImportPlan {
+  sourceHome: string;
+  createdAt: string;
+  items: PlanItem[];
+  notes: string[];
+  ignored: string[];
+}
+
 export interface AuthStatus {
   health: Health;
   label: string;

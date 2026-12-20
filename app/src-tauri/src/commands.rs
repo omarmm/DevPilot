@@ -401,6 +401,26 @@ pub async fn migration_inspect(
 }
 
 #[tauri::command]
+pub async fn migration_plan(
+    state: State<'_, AppState>,
+    path: String,
+) -> CoreResult<usecases::import_plan::ImportPlan> {
+    blocking(&state, move |ctx| usecases::import_plan::plan(&ctx, &path)).await
+}
+
+#[tauri::command]
+pub async fn migration_apply(
+    state: State<'_, AppState>,
+    path: String,
+    accepted: Vec<String>,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::import_plan::apply_task(&ctx, &path, accepted)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn migration_import(state: State<'_, AppState>, path: String) -> CoreResult<TaskId> {
     blocking(&state, move |ctx| usecases::migration::restore(&ctx, &path)).await
 }
