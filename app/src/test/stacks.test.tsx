@@ -25,6 +25,8 @@ describe("Stacks", () => {
     const user = userEvent.setup();
     render(<Stacks />);
     expect((await screen.findAllByText(/shop-api/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/package.json uses mongoose/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /MongoDB/ }));
     expect(screen.getByText(/package.json uses mongoose/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Install MongoDB" }));
     const dialog = await screen.findByRole("dialog");
@@ -43,6 +45,7 @@ describe("Stacks", () => {
     } });
     const user = userEvent.setup();
     render(<Stacks />);
+    await user.click(await screen.findByRole("button", { name: /Default tools/ }));
     await user.click(await screen.findByRole("button", { name: "Hide PHP / Laravel" }));
     await waitFor(() => expect(calls.some((c) => c.startsWith("stacks_set_hidden") && c.includes("group:php") && c.includes("true"))).toBe(true));
   });

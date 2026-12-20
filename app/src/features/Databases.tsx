@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Database } from "lucide-react";
 import { useFormDialog, useTaskBusy } from "../components/actions";
-import { Button, Callout, Card, EmptyState, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge, TaskInline } from "../components/ui";
+import { Button, Callout, Card, EmptyState, ErrorState, ExpandList, ExpandRow, PageHeader, RefreshButton, SkeletonRows, StatusBadge, TaskInline, useAccordion } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import { useTasks } from "../lib/tasks";
@@ -21,14 +21,16 @@ function serviceActions(server: ServerStatus): ServiceAction[] {
   return [...(server.active === "active" ? (["restart", "stop"] as const) : (["start"] as const)), server.enabled === "enabled" ? "disable" : "enable"];
 }
 
-function ServerCard({ server, nameById, actions }: { server: ServerStatus; nameById: Map<string, string>; actions: ServerActions }) {
+function ServerCard({ server, nameById, actions, open, onToggle }: { server: ServerStatus; nameById: Map<string, string>; actions: ServerActions; open: boolean; onToggle: () => void }) {
   const conflictNames = server.conflicts.map((id) => nameById.get(id) ?? id);
   return (
-    <Card padded className="server-card">
-      <div className="server-head">
-        <h2 className="card-title">{server.name}</h2>
-        <StatusBadge health={server.health}>{server.label}</StatusBadge>
-      </div>
+    <ExpandRow
+      title={server.name}
+      summary={`Port ${server.port}${server.installedVersion ? ` · ${server.installedVersion}` : ""}${server.blockers.length ? " · blocked" : ""}`}
+      badge={<StatusBadge health={server.health}>{server.label}</StatusBadge>}
+      open={open}
+      onToggle={onToggle}
+    >
       <dl className="facts">
         <dt>Package</dt>
         <dd className="mono selectable">{server.package}</dd>
@@ -66,7 +68,7 @@ function ServerCard({ server, nameById, actions }: { server: ServerStatus; nameB
         ))}
         {server.canConfigureAccess && <Button size="sm" variant="primary" disabled={actions.busy} aria-label={`Create account on ${server.name}`} onClick={() => actions.access(server)}>Create account</Button>}
       </div>
-    </Card>
+    </ExpandRow>
   );
 }
 
@@ -77,6 +79,7 @@ export function Databases() {
   const tasks = useTasks();
   const busy = useTaskBusy("apt", "database");
   const [taskId, setTaskId] = useState<number | null>(null);
+  const acc = useAccordion();
   const start = (begin: () => Promise<number>) => void tasks.start(begin).then(setTaskId);
   const actions: ServerActions = {
     busy,
@@ -167,11 +170,11 @@ export function Databases() {
       )}
 
       {data && data.servers.length > 0 && (
-        <div className="tiles">
+        <ExpandList label="Database servers">
           {data.servers.map((server) => (
-            <ServerCard key={server.id} server={server} nameById={nameById} actions={actions} />
+            <ServerCard key={server.id} server={server} nameById={nameById} actions={actions} open={acc.isOpen(server.id)} onToggle={() => acc.toggle(server.id)} />
           ))}
-        </div>
+        </ExpandList>
       )}
 
       {data && (

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Layers } from "lucide-react";
 import { useAction, useFormDialog, useTaskBusy } from "../components/actions";
-import { Button, Callout, Card, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge, TaskInline } from "../components/ui";
+import { Button, Callout, Card, ErrorState, ExpandList, ExpandRow, PageHeader, RefreshButton, SkeletonRows, StatusBadge, TaskInline, useAccordion } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import { useTasks } from "../lib/tasks";
@@ -23,6 +23,7 @@ export function Stacks() {
   const { busy: toggling, run } = useAction();
   const [taskId, setTaskId] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const acc = useAccordion();
   const start = (begin: () => Promise<number>) => void tasks.start(begin).then(setTaskId);
   const busy = busyTask || toggling;
 
@@ -55,15 +56,12 @@ export function Stacks() {
     };
   }, [data, showAll]);
 
-  const card = (c: StackComponent) => {
+  const row = (c: StackComponent) => {
     const s = STATE[c.state];
     const docker = c.method === "docker";
+    const summary = c.projects.length > 0 ? `Needed by ${c.projects.map((p) => p.name).join(", ")}` : c.description;
     return (
-      <Card key={c.id} padded className="server-card">
-        <div className="server-head">
-          <h2 className="card-title">{c.name}</h2>
-          <StatusBadge health={s.health}>{s.label}</StatusBadge>
-        </div>
+      <ExpandRow key={c.id} title={c.name} summary={summary} badge={<StatusBadge health={s.health}>{s.label}</StatusBadge>} open={acc.isOpen(c.id)} onToggle={() => acc.toggle(c.id)}>
         <p className="row-sub">{c.description}</p>
         {c.projects.length > 0 && (
           <ul className="warning-list">
@@ -83,7 +81,7 @@ export function Stacks() {
           {docker && (c.state === "running" || c.state === "stopped") && <Button size="sm" disabled={busy} onClick={() => container(c, "remove")}>Remove container</Button>}
           <Button size="sm" disabled={busy} aria-label={`${c.hidden ? "Show" : "Hide"} ${c.name}`} onClick={() => hide(`stack:${c.id}`, !c.hidden)}>{c.hidden ? "Show" : "Hide"}</Button>
         </div>
-      </Card>
+      </ExpandRow>
     );
   };
 
@@ -109,30 +107,27 @@ export function Stacks() {
           {needed.length === 0 ? (
             <Card padded><p className="row-sub"><Layers size={14} /> Nothing detected yet. Add dependencies to a project and refresh.</p></Card>
           ) : (
-            <div className="server-grid">{needed.map(card)}</div>
+            <ExpandList label="Needed by your projects">{needed.map(row)}</ExpandList>
           )}
           <h2 className="section-label">Other components</h2>
-          <div className="server-grid">{others.map(card)}</div>
-          <Card title="Default tools" subtitle="Hide what you do not use. Hidden tools disappear from Environment, Databases and the overview counts; nothing is uninstalled.">
-            <div className="card-pad">
+          <ExpandList label="Other components">{others.map(row)}</ExpandList>
+          <h2 className="section-label">Customize</h2>
+          <ExpandList label="Customize">
+            <ExpandRow title="Default tools" summary={`${data.defaults.filter((d) => d.hidden).length} hidden. Hidden tools leave Environment, Databases and the overview counts; nothing is uninstalled.`} open={acc.isOpen("defaults")} onToggle={() => acc.toggle("defaults")}>
               {data.defaults.map((d) => (
-                <div key={d.id} className="row">
-                  <div style={{ flex: 1 }}>
-                    <span className="row-title">{d.name}</span> <span className="row-sub">{d.kind}</span>
-                  </div>
+                <div key={d.id} className="row-line">
+                  <span className="grow"><span className="row-title">{d.name}</span> <span className="row-sub">{d.kind}</span></span>
                   <Button size="sm" disabled={toggling} aria-label={`${d.hidden ? "Show" : "Hide"} ${d.name}`} onClick={() => hide(d.id, !d.hidden)}>{d.hidden ? "Show" : "Hide"}</Button>
                 </div>
               ))}
-            </div>
-          </Card>
-          <Card title="Your own components" subtitle="Add tools or stacks to this file. Built-in entries with the same id are replaced.">
-            <div className="card-pad">
+            </ExpandRow>
+            <ExpandRow title="Your own components" summary="Add tools or stacks in a file. Entries with a built-in id replace it." open={acc.isOpen("own")} onToggle={() => acc.toggle("own")}>
               <p className="mono selectable">{data.catalogPath}</p>
               <div className="action-row">
                 <Button size="sm" onClick={() => setShowAll((v) => !v)}>{showAll ? "Hide the hidden ones" : "Show hidden components"}</Button>
               </div>
-            </div>
-          </Card>
+            </ExpandRow>
+          </ExpandList>
         </>
       )}
     </>

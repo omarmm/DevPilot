@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, PackageSearch } from "lucide-react";
+import { PackageSearch } from "lucide-react";
 import { useFormDialog, useTaskBusy } from "../components/actions";
-import { Button, Callout, Card, EmptyState, ErrorState, PageHeader, RefreshButton, SearchInput, Segmented, SkeletonRows, StatusBadge, TaskInline } from "../components/ui";
+import { Button, Callout, Card, EmptyState, ErrorState, ExpandList, ExpandRow, PageHeader, RefreshButton, SearchInput, Segmented, SkeletonRows, StatusBadge, TaskInline } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import { useTasks } from "../lib/tasks";
@@ -19,37 +19,33 @@ function GroupCard({ group, collapsed, onToggleCollapsed, onApt, busy }: {
   const missing = group.packages.filter((p) => !p.installed && p.candidate).map((p) => p.name);
   const updates = group.packages.filter((p) => p.installed && p.health === "attention").map((p) => p.name);
   return (
-    <section className="card group-card">
-      <div className="card-header">
-        <button className="btn btn-ghost btn-icon btn-sm" aria-label={collapsed ? `Expand ${group.name}` : `Collapse ${group.name}`} aria-expanded={!collapsed} onClick={onToggleCollapsed}>
-          {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-        </button>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 className="card-title">{group.name}</h2>
-          <p className="card-subtitle">{group.description}</p>
-        </div>
-        <span className="group-meta">{installed} of {group.packages.length} installed</span>
+    <ExpandRow
+      title={group.name}
+      summary={`${group.description} · ${installed} of ${group.packages.length} installed${updates.length ? ` · ${updates.length} update${updates.length > 1 ? "s" : ""}` : ""}`}
+      badge={<StatusBadge health={group.health}>{updates.length ? "Updates available" : missing.length ? "Incomplete" : "Installed"}</StatusBadge>}
+      open={!collapsed}
+      onToggle={onToggleCollapsed}
+    >
+      <div className="action-row">
         {missing.length > 0 && <Button size="sm" disabled={busy} aria-label={`Install missing in ${group.name}`} onClick={() => onApt(missing, false)}>Install missing</Button>}
         {updates.length > 0 && <Button size="sm" disabled={busy} aria-label={`Update ${group.name}`} onClick={() => onApt(updates, true)}>Update</Button>}
       </div>
-      {!collapsed && (
-        <div className="list">
-          {group.packages.map((p) => (
-            <div key={p.name} className="list-row">
-              <div className="grow">
-                <div className="row-title mono">{p.name}</div>
-              </div>
-              <span className="pkg-version selectable" title={p.candidate ? `Candidate ${p.candidate}` : undefined}>
-                {p.installed ? (p.health === "attention" && p.candidate ? `${p.installed} → ${p.candidate}` : p.installed) : (p.candidate ?? "—")}
-              </span>
-              <StatusBadge health={p.health}>{p.label}</StatusBadge>
-              {!p.installed && p.candidate && <Button size="sm" disabled={busy} aria-label={`Install ${p.name}`} onClick={() => onApt([p.name], false)}>Install</Button>}
-              {p.installed && p.health === "attention" && <Button size="sm" disabled={busy} aria-label={`Update ${p.name}`} onClick={() => onApt([p.name], true)}>Update</Button>}
+      <div className="list">
+        {group.packages.map((p) => (
+          <div key={p.name} className="list-row">
+            <div className="grow">
+              <div className="row-title mono">{p.name}</div>
             </div>
-          ))}
-        </div>
-      )}
-    </section>
+            <span className="pkg-version selectable" title={p.candidate ? `Candidate ${p.candidate}` : undefined}>
+              {p.installed ? (p.health === "attention" && p.candidate ? `${p.installed} → ${p.candidate}` : p.installed) : (p.candidate ?? "—")}
+            </span>
+            <StatusBadge health={p.health}>{p.label}</StatusBadge>
+            {!p.installed && p.candidate && <Button size="sm" disabled={busy} aria-label={`Install ${p.name}`} onClick={() => onApt([p.name], false)}>Install</Button>}
+            {p.installed && p.health === "attention" && <Button size="sm" disabled={busy} aria-label={`Update ${p.name}`} onClick={() => onApt([p.name], true)}>Update</Button>}
+          </div>
+        ))}
+      </div>
+    </ExpandRow>
   );
 }
 
@@ -57,7 +53,8 @@ export function Environment() {
   const q = useQuery("environment", api.environment);
   const [filter, setFilter] = useState<PackageFilter>("all");
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const filtering = filter !== "all" || query.trim() !== "";
 
   const groups = useMemo(() => filterGroups(q.data?.groups ?? [], filter, query), [q.data, filter, query]);
   const counts = q.data?.counts;
@@ -125,21 +122,25 @@ export function Environment() {
           </EmptyState>
         </Card>
       )}
-      {groups.map((group) => (
-        <GroupCard
-          key={group.id}
-          group={group}
-          onApt={onApt}
-          busy={busy}
-          collapsed={collapsed.has(group.id)}
-          onToggleCollapsed={() => setCollapsed((current) => {
-            const next = new Set(current);
-            if (next.has(group.id)) next.delete(group.id);
-            else next.add(group.id);
-            return next;
-          })}
-        />
-      ))}
+      {groups.length > 0 && (
+        <ExpandList label="Package groups">
+          {groups.map((group) => (
+            <GroupCard
+              key={group.id}
+              group={group}
+              onApt={onApt}
+              busy={busy}
+              collapsed={!(expanded.has(group.id) || filtering)}
+              onToggleCollapsed={() => setExpanded((current) => {
+                const next = new Set(current);
+                if (next.has(group.id)) next.delete(group.id);
+                else next.add(group.id);
+                return next;
+              })}
+            />
+          ))}
+        </ExpandList>
+      )}
       {form.dialog}
     </>
   );
