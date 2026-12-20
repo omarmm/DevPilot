@@ -401,6 +401,42 @@ pub async fn migration_inspect(
 }
 
 #[tauri::command]
+pub async fn stacks_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::stacks::StacksSnapshot> {
+    blocking(&state, |ctx| usecases::stacks::snapshot(&ctx)).await
+}
+
+#[tauri::command]
+pub async fn stacks_install(state: State<'_, AppState>, id: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| usecases::stacks::install(&ctx, &id)).await
+}
+
+#[tauri::command]
+pub async fn stacks_container(
+    state: State<'_, AppState>,
+    id: String,
+    action: usecases::stacks::ContainerAction,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::stacks::container(&ctx, &id, action)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn stacks_set_hidden(
+    state: State<'_, AppState>,
+    id: String,
+    hidden: bool,
+) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::stacks::set_hidden(&ctx, &id, hidden)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn migration_plan(
     state: State<'_, AppState>,
     path: String,

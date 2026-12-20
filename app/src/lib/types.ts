@@ -21,7 +21,7 @@ export interface CoreErrorShape {
   detail: string | null;
 }
 
-export type SectionId = "overview" | "environment" | "databases" | "projects" | "git" | "agents" | "toolkit" | "backup" | "settings";
+export type SectionId = "overview" | "environment" | "databases" | "projects" | "git" | "agents" | "toolkit" | "stacks" | "backup" | "settings";
 
 export interface SectionHealth {
   section: SectionId;
@@ -167,6 +167,35 @@ export interface BundlePreview {
   projects: { name: string; files: number }[];
   workspaceRoot: string | null;
   ignored: string[];
+}
+
+export interface StackProjectNeed {
+  name: string;
+  path: string;
+  reasons: string[];
+}
+
+export interface StackComponent {
+  id: string;
+  name: string;
+  description: string;
+  state: "installed" | "running" | "stopped" | "missing";
+  method: "apt" | "docker" | "manual";
+  preview: string;
+  port: number | null;
+  note: string | null;
+  warning: string | null;
+  projects: StackProjectNeed[];
+  hidden: boolean;
+}
+
+export interface StacksSnapshot {
+  components: StackComponent[];
+  defaults: { id: string; name: string; kind: string; hidden: boolean }[];
+  catalogPath: string;
+  catalogErrors: string[];
+  projectsScanned: number;
+  dockerReady: boolean;
 }
 
 export interface PlanItem {

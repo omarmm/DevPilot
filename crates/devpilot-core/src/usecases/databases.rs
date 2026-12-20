@@ -85,8 +85,10 @@ pub fn snapshot(ctx: &Ctx) -> CoreResult<DatabaseSnapshot> {
         );
     }
 
+    let hidden = super::stacks::hidden(ctx);
     let mut servers: Vec<ServerStatus> = catalog::DATABASE_SERVERS
         .iter()
+        .filter(|server| !hidden.contains(&format!("db:{}", server.id)))
         .map(|server| {
             let pkg = pkgs.iter().find(|p| p.name == server.package);
             let installed_version = pkg.and_then(|p| p.installed.clone());

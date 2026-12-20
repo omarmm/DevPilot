@@ -9,4 +9,5 @@ pub mod opencode;
 pub mod processes;
 pub mod ssh_config;
 pub mod ssh_pubkey;
+pub mod stack;
 pub mod status;

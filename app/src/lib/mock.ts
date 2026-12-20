@@ -236,7 +236,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
   };
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
-    app_info: () => ({ version: "0.6.0-alpha.1", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
+    app_info: () => ({ version: "0.6.0-alpha.5", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
     ui_prefs_get: () => ({}),
     ui_prefs_set: () => null,
     overview_snapshot: () => overview,
@@ -276,6 +276,21 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     backups_create: () => `${HOME}/.local/share/linux-work-setup/backups/mock`,
     migration_export: () => startTask("Export workstation bundle", "migration"),
     migration_inspect: () => ({ sourceHome: "/home/old", createdAt: "2026-12-01T10:00:00", config: [".gitconfig", ".ssh/config"], projects: [{ name: "api", files: 12 }], workspaceRoot: `${HOME}/Projects`, ignored: [] }),
+    stacks_snapshot: () => ({
+      components: [
+        { id: "mongodb", name: "MongoDB", description: "Document database, run in a Docker container.", state: "missing", method: "docker", preview: "docker run -d --name devpilot-mongodb --restart unless-stopped -p 127.0.0.1:27017:27017 -v devpilot-mongodb-data:/data/db mongo:7", port: 27017, note: null, warning: null, projects: [{ name: "shop-api", path: `${HOME}/Projects/shop-api`, reasons: ["package.json uses mongoose"] }], hidden: false },
+        { id: "node", name: "Node.js", description: "JavaScript runtime and npm.", state: "installed", method: "apt", preview: "pkexec apt-get install -y nodejs npm", port: null, note: null, warning: null, projects: [{ name: "shop-api", path: `${HOME}/Projects/shop-api`, reasons: ["has package.json"] }], hidden: false },
+        { id: "redis", name: "Redis", description: "In-memory data store.", state: "missing", method: "apt", preview: "pkexec apt-get install -y redis-server", port: null, note: null, warning: null, projects: [], hidden: false },
+      ],
+      defaults: [{ id: "group:php", name: "PHP / Laravel", kind: "Packages", hidden: false }, { id: "db:mysql", name: "MySQL Server", kind: "Database server", hidden: false }],
+      catalogPath: `${HOME}/.config/devpilot/stacks.json`,
+      catalogErrors: [],
+      projectsScanned: 3,
+      dockerReady: true,
+    }),
+    stacks_install: () => startTask("Install component", "stack"),
+    stacks_container: () => startTask("Container action", "stack"),
+    stacks_set_hidden: () => null,
     migration_plan: () => ({
       sourceHome: "/home/old",
       createdAt: "2026-12-01T10:00:00",

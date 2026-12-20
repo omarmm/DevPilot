@@ -19,6 +19,7 @@ pub mod migration;
 pub mod overview;
 pub mod project_actions;
 pub mod projects;
+pub mod stacks;
 pub mod toolkit;
 pub mod toolkit_actions;
 

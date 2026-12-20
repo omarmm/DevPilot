@@ -12,6 +12,7 @@ const INVALIDATES: Record<string, string[]> = {
   agent: ["agents", "toolkit", "overview"],
   toolkit: ["toolkit", "agents", "overview"],
   backup: ["backups"],
+  stack: ["stacks", "environment", "databases", "overview"],
   migration: ["backups", "git", "projects", "agents", "toolkit", "overview"],
 };
 

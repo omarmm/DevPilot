@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "devpilot"
-version = "0.6.0-alpha.1"
+version = "0.6.0-alpha.5"
 dependencies = [
  "devpilot-core",
  "libc",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "devpilot-core"
-version = "0.6.0-alpha.1"
+version = "0.6.0-alpha.5"
 dependencies = [
  "flate2",
  "libc",

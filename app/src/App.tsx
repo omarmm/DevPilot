@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Moon, RefreshCw, Sun } from "lucide-react";
 import { Agents } from "./features/Agents";
 import { BackupMigration } from "./features/BackupMigration";
+import { Stacks } from "./features/Stacks";
 import { Databases } from "./features/Databases";
 import { Environment } from "./features/Environment";
 import { GitSsh } from "./features/GitSsh";
@@ -21,7 +22,7 @@ import { CommandPalette, type PaletteCommand } from "./shell/CommandPalette";
 import { SECTIONS, sectionById } from "./shell/sections";
 import { Sidebar } from "./shell/Sidebar";
 
-const IMPLEMENTED: SectionId[] = ["overview", "environment", "databases", "projects", "git", "agents", "toolkit", "backup", "settings"];
+const IMPLEMENTED: SectionId[] = ["overview", "environment", "databases", "projects", "git", "agents", "toolkit", "stacks", "backup", "settings"];
 
 function Shell() {
   const [section, setSection] = useState<SectionId>("overview");
@@ -82,7 +83,7 @@ function Shell() {
     () => [
       ...SECTIONS.map((s, i) => ({ id: `go-${s.id}`, label: `Go to ${s.label}`, hint: i < 9 ? `Ctrl+${i + 1}` : undefined, icon: s.icon, keywords: s.keywords, run: () => navigate(s.id) })),
       { id: "activity", label: "Show activity", icon: Activity, keywords: "tasks progress logs", run: () => setActivityOpen(true) },
-      { id: "refresh", label: "Refresh all status", icon: RefreshCw, keywords: "reload rescan", run: () => invalidate("overview", "environment", "databases", "projects", "git", "agents", "toolkit", "backups") },
+      { id: "refresh", label: "Refresh all status", icon: RefreshCw, keywords: "reload rescan", run: () => invalidate("overview", "environment", "databases", "projects", "git", "agents", "toolkit", "stacks", "backups") },
       { id: "theme", label: resolveTheme(theme) === "dark" ? "Switch to light theme" : "Switch to dark theme", icon: resolveTheme(theme) === "dark" ? Sun : Moon, keywords: "appearance theme dark light", run: () => chooseTheme(resolveTheme(theme) === "dark" ? "light" : "dark") },
     ],
     [navigate, chooseTheme, theme],
@@ -99,6 +100,7 @@ function Shell() {
             {section === "environment" && <Environment />}
             {section === "databases" && <Databases />}
             {section === "projects" && <Projects />}
+            {section === "stacks" && <Stacks />}
             {section === "git" && <GitSsh />}
             {section === "agents" && <Agents />}
             {section === "toolkit" && <Toolkit />}
