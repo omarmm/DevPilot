@@ -86,6 +86,7 @@ pub enum ClaudeMemAction {
 /// claude-mem asks its own questions, so it always runs in a visible terminal.
 pub fn claude_mem(ctx: &Ctx, action: ClaudeMemAction) -> CoreResult<()> {
     let npx = actions::require(ctx, "npx", "Install Node.js and npm first.")?;
+    check_node_for_claude_mem(ctx)?;
     let tail: &[&str] = match action {
         ClaudeMemAction::InstallClaudeCode => &["install"],
         ClaudeMemAction::InstallOpenCode => &["install", "--ide", "opencode"],
@@ -95,6 +96,40 @@ pub fn claude_mem(ctx: &Ctx, action: ClaudeMemAction) -> CoreResult<()> {
     argv.extend_from_slice(tail);
     let home = ctx.paths.home();
     actions::open_terminal(ctx, home, &terminal::script_in_dir(home, &argv))
+}
+
+/// claude-mem needs Node ^20.19 or >=22.12. Check what the user's own terminal
+/// would run (an interactive shell, so nvm and similar are honoured).
+fn check_node_for_claude_mem(ctx: &Ctx) -> CoreResult<()> {
+    let spec = CommandSpec::new("bash")
+        .args(["-ic", "node --version"])
+        .timeout_secs(15);
+    let Ok(output) = ctx.runner.run(&spec) else {
+        return Ok(());
+    };
+    let Some(version) = output
+        .stdout
+        .lines()
+        .rev()
+        .find_map(|l| l.trim().strip_prefix('v').map(str::to_string))
+    else {
+        return Ok(());
+    };
+    if node_supported_by_claude_mem(&version) {
+        return Ok(());
+    }
+    Err(CoreError::invalid(format!(
+        "claude-mem needs Node.js 20.19+ (or 22.12+), but your terminal uses v{version}."
+    ))
+    .with_hint(
+        "Install a newer Node with nvm: curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | bash, then open a new terminal and run: nvm install 22 && nvm alias default 22. Restart DevPilot afterwards.",
+    ))
+}
+
+fn node_supported_by_claude_mem(version: &str) -> bool {
+    let mut parts = version.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    (major == 20 && minor >= 19) || (major == 22 && minor >= 12) || major > 22
 }
 
 fn rtk_targets(ctx: &Ctx) -> Vec<PathBuf> {
@@ -303,5 +338,19 @@ mod tests {
         assert!(report.command.contains("ccusage@latest"));
         assert_eq!(report.summary.unwrap().rows, 1);
         assert!(usage_report(&ctx, "yearly").is_err());
+    }
+
+    #[test]
+    fn node_versions_for_claude_mem() {
+        for (v, ok) in [
+            ("18.19.1", false),
+            ("20.18.0", false),
+            ("20.19.0", true),
+            ("22.11.0", false),
+            ("22.12.0", true),
+            ("24.1.0", true),
+        ] {
+            assert_eq!(node_supported_by_claude_mem(v), ok, "{v}");
+        }
     }
 }
