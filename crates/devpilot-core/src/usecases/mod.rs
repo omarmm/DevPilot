@@ -16,6 +16,7 @@ pub mod git;
 pub mod git_actions;
 pub mod import_plan;
 pub mod migration;
+pub mod models;
 pub mod overview;
 pub mod project_actions;
 pub mod projects;

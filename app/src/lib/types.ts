@@ -21,7 +21,7 @@ export interface CoreErrorShape {
   detail: string | null;
 }
 
-export type SectionId = "overview" | "environment" | "databases" | "projects" | "git" | "agents" | "toolkit" | "stacks" | "backup" | "settings";
+export type SectionId = "overview" | "environment" | "databases" | "projects" | "git" | "agents" | "models" | "toolkit" | "stacks" | "backup" | "settings";
 
 export interface SectionHealth {
   section: SectionId;
@@ -167,6 +167,55 @@ export interface BundlePreview {
   projects: { name: string; files: number }[];
   workspaceRoot: string | null;
   ignored: string[];
+}
+
+export interface ModelFit {
+  level: "gpu" | "partial" | "cpu" | "tooLarge";
+  label: string;
+  detail: string;
+  needsMb: number;
+}
+
+export interface InstalledModel {
+  name: string;
+  sizeMb: number;
+  family: string;
+  parameterSize: string;
+  quantization: string;
+  contextLength: number | null;
+  capabilities: string[];
+  capabilitiesKnown: boolean;
+  modifiedAt: string;
+  loadedGpuPercent: number | null;
+  loaded: boolean;
+  fit: ModelFit;
+}
+
+export interface ModelSuggestion {
+  name: string;
+  sizeMb: number;
+  useCase: string;
+  caps: string[];
+  note: string;
+  fit: ModelFit;
+  best: boolean;
+}
+
+export interface Hardware {
+  gpus: { name: string; vendor: string; vramTotalMb: number; vramFreeMb: number | null }[];
+  ramTotalMb: number;
+  ramAvailableMb: number;
+  cpuThreads: number;
+  diskFreeMb: number | null;
+}
+
+export interface ModelsSnapshot {
+  state: "ready" | "notRunning" | "notInstalled";
+  version: string | null;
+  hardware: Hardware;
+  models: InstalledModel[];
+  suggestions: ModelSuggestion[];
+  modelsDir: string;
 }
 
 export interface StackProjectNeed {

@@ -403,3 +403,6 @@
 .xrow-body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5) var(--space-5) calc(var(--space-4) + 15px + var(--space-3)); border-top: 1px solid var(--border); }
 .row-line { display: flex; align-items: center; gap: var(--space-3); }
 .row-line .grow { flex: 1; min-width: 0; }
+.chips { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
+.chip { padding: 2px var(--space-2); border-radius: 999px; background: var(--accent-soft); color: var(--text); font-size: var(--text-sm); }
+.filter-chips { margin-bottom: var(--space-2); }

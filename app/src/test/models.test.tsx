@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { render as baseRender, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
+import { Models } from "../features/Models";
+import { setBackend } from "../lib/ipc";
+import { createMockBackend } from "../lib/mock";
+import { resetQueryCache } from "../lib/query";
+import { TaskProvider } from "../lib/tasks";
+
+const render = (ui: ReactElement) => baseRender(<TaskProvider>{ui}</TaskProvider>);
+
+function recording() {
+  const calls: string[] = [];
+  const base = createMockBackend({ latency: 0 });
+  setBackend({ ...base, invoke: <T,>(command: string, args?: Record<string, unknown>) => {
+    calls.push(`${command}:${JSON.stringify(args ?? {})}`);
+    return base.invoke<T>(command, args);
+  } });
+  return calls;
+}
+
+beforeEach(() => resetQueryCache());
+
+describe("Local Models", () => {
+  it("shows hardware, installed models with fit and capabilities, and suggestions", async () => {
+    recording();
+    const user = userEvent.setup();
+    render(<Models />);
+    expect(await screen.findByText(/NVIDIA GeForce RTX 4060 8.0 GB/)).toBeInTheDocument();
+    expect(screen.getByText("qwen3:8b")).toBeInTheDocument();
+    expect(screen.getByText("Partly on CPU")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^qwen3:8b/ }));
+    // Each label appears once as a filter button and once as a capability chip.
+    expect(screen.getAllByText("Tools")).toHaveLength(2);
+    expect(screen.getAllByText("Reasoning")).toHaveLength(2);
+    expect(screen.getByText(/Loaded now, 100% in GPU memory/)).toBeInTheDocument();
+    // Filter suggestions by capability.
+    expect(screen.getByText("qwen2.5-coder:7b")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Vision" }));
+    expect(screen.queryByText("qwen2.5-coder:7b")).not.toBeInTheDocument();
+    expect(screen.getByText("qwen2.5vl:7b")).toBeInTheDocument();
+  });
+
+  it("downloads and removes only after the command is confirmed", async () => {
+    const calls = recording();
+    const user = userEvent.setup();
+    render(<Models />);
+    await user.click(await screen.findByRole("button", { name: /^qwen2.5vl:7b/ }));
+    await user.click(screen.getByRole("button", { name: "Download qwen2.5vl:7b" }));
+    expect(within(screen.getByRole("dialog")).getByText("ollama pull qwen2.5vl:7b")).toBeInTheDocument();
+    expect(calls.some((c) => c.startsWith("models_pull"))).toBe(false);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(calls.some((c) => c.startsWith("models_pull") && c.includes("qwen2.5vl:7b"))).toBe(true));
+
+    await user.click(screen.getByRole("button", { name: /^qwen3:8b/ }));
+    await user.click(await screen.findByRole("button", { name: "Remove qwen3:8b" }));
+    expect(within(screen.getByRole("dialog")).getByText("ollama rm qwen3:8b")).toBeInTheDocument();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(calls.some((c) => c.startsWith("models_remove"))).toBe(true));
+  });
+});

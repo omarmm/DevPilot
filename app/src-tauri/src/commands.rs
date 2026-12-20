@@ -401,6 +401,23 @@ pub async fn migration_inspect(
 }
 
 #[tauri::command]
+pub async fn models_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::models::ModelsSnapshot> {
+    blocking(&state, |ctx| usecases::models::snapshot(&ctx)).await
+}
+
+#[tauri::command]
+pub async fn models_pull(state: State<'_, AppState>, name: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| usecases::models::pull(&ctx, &name)).await
+}
+
+#[tauri::command]
+pub async fn models_remove(state: State<'_, AppState>, name: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| usecases::models::remove(&ctx, &name)).await
+}
+
+#[tauri::command]
 pub async fn stacks_snapshot(
     state: State<'_, AppState>,
 ) -> CoreResult<usecases::stacks::StacksSnapshot> {

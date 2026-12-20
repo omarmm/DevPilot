@@ -236,7 +236,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
   };
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
-    app_info: () => ({ version: "0.6.0-alpha.6", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
+    app_info: () => ({ version: "0.6.0-alpha.7", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
     ui_prefs_get: () => ({}),
     ui_prefs_set: () => null,
     overview_snapshot: () => overview,
@@ -276,6 +276,23 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     backups_create: () => `${HOME}/.local/share/linux-work-setup/backups/mock`,
     migration_export: () => startTask("Export workstation bundle", "migration"),
     migration_inspect: () => ({ sourceHome: "/home/old", createdAt: "2026-12-01T10:00:00", config: [".gitconfig", ".ssh/config"], projects: [{ name: "api", files: 12 }], workspaceRoot: `${HOME}/Projects`, ignored: [] }),
+    models_snapshot: () => ({
+      state: "ready",
+      version: "0.9.0",
+      hardware: { gpus: [{ name: "NVIDIA GeForce RTX 4060", vendor: "NVIDIA", vramTotalMb: 8188, vramFreeMb: 7000 }], ramTotalMb: 31900, ramAvailableMb: 24000, cpuThreads: 16, diskFreeMb: 220000 },
+      models: [
+        { name: "qwen3:8b", sizeMb: 5320, family: "qwen3", parameterSize: "8.2B", quantization: "Q4_K_M", contextLength: 40960, capabilities: ["completion", "tools", "thinking"], capabilitiesKnown: true, modifiedAt: "2026-12-01T10:00:00Z", loadedGpuPercent: 100, loaded: true, fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 6.5 GB of the 8.0 GB of VRAM.", needsMb: 6630 } },
+        { name: "qwen2.5-coder:14b", sizeMb: 9000, family: "qwen2", parameterSize: "14.8B", quantization: "Q4_K_M", contextLength: 32768, capabilities: ["completion", "tools", "insert"], capabilitiesKnown: true, modifiedAt: "2026-11-20T10:00:00Z", loadedGpuPercent: null, loaded: false, fit: { level: "partial", label: "Partly on CPU", detail: "Needs about 10.7 GB; 8.0 GB of VRAM plus system memory. It runs, but slower.", needsMb: 10860 } },
+      ],
+      suggestions: [
+        { name: "qwen2.5-coder:7b", sizeMb: 4700, useCase: "Coding", caps: ["completion", "tools", "insert"], note: "Code completion and editing; supports fill-in-the-middle.", fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 5.7 GB of the 8.0 GB of VRAM.", needsMb: 5917 }, best: true },
+        { name: "qwen2.5vl:7b", sizeMb: 6000, useCase: "Vision", caps: ["completion", "vision"], note: "Strong at screenshots, documents and charts.", fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 7.2 GB of the 8.0 GB of VRAM.", needsMb: 7412 }, best: true },
+        { name: "nomic-embed-text", sizeMb: 274, useCase: "Embeddings", caps: ["embedding"], note: "Text embeddings for search and RAG.", fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 0.8 GB of the 8.0 GB of VRAM.", needsMb: 827 }, best: true },
+      ],
+      modelsDir: `${HOME}/.ollama/models`,
+    }),
+    models_pull: () => startTask("Download model", "models"),
+    models_remove: () => startTask("Remove model", "models"),
     stacks_snapshot: () => ({
       components: [
         { id: "mongodb", name: "MongoDB", description: "Document database, run in a Docker container.", state: "missing", method: "docker", preview: "docker run -d --name devpilot-mongodb --restart unless-stopped -p 127.0.0.1:27017:27017 -v devpilot-mongodb-data:/data/db mongo:7", port: 27017, note: null, warning: null, projects: [{ name: "shop-api", path: `${HOME}/Projects/shop-api`, reasons: ["package.json uses mongoose"] }], hidden: false },

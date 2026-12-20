@@ -5,6 +5,7 @@ pub mod apt;
 pub mod binaries;
 pub mod gh;
 pub mod git;
+pub mod hardware;
 pub mod integrations;
 pub mod local_http;
 pub mod ssh;
