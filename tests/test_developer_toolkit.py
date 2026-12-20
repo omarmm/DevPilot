@@ -162,7 +162,7 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
     def test_workstation_bundle_restore_rewrites_home_paths_and_creates_safety_backup(self):
         import tempfile
         class FakeBackup:
-            def create(self):
+            def create(self, extra_files=()):
                 return Path("/tmp/pre-restore-backup")
         with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as output, tempfile.TemporaryDirectory() as target:
             source_home = Path(source)
@@ -192,7 +192,11 @@ class DeveloperToolkitHelperTests(unittest.TestCase):
     def test_migration_export_redacts_secret_like_json_fields(self):
         value = {"provider": {"apiKey": "secret-value", "model": "local"}, "access_token": "token-value"}
         redacted = MODULE._redact_migration_secrets(value)
-        self.assertEqual(redacted, {"provider": {"model": "local"}})
+        # Secret values are replaced by a placeholder (not removed) so import can merge safely.
+        self.assertEqual(redacted, {"provider": {"apiKey": MODULE.MIGRATION_REDACTED, "model": "local"},
+                                    "access_token": MODULE.MIGRATION_REDACTED})
+        self.assertNotIn("secret-value", json.dumps(redacted))
+        self.assertNotIn("token-value", json.dumps(redacted))
 
 
 

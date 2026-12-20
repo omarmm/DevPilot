@@ -1,0 +1,117 @@
+/*
+ * DevPilot design tokens.
+ * Brand: blue → slate (from the app icon) with a sky accent.
+ * Themes are selected with [data-theme] on <html>; "system" follows the OS.
+ */
+:root {
+  --font-sans: "Inter Variable", "Inter", system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --text-xl: 18px;
+  --text-2xl: 22px;
+  --text-3xl: 28px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 999px;
+
+  --sidebar-width: 232px;
+  --header-height: 52px;
+  --duration-fast: 120ms;
+  --duration: 180ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f8fa;
+  --bg-sunken: #eef0f4;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-hover: #f2f4f7;
+  --surface-active: #e9edf3;
+  --border: #e3e6ec;
+  --border-strong: #cfd5de;
+  --text: #0f172a;
+  --text-muted: #5b6577;
+  --text-subtle: #8892a3;
+  --text-inverse: #ffffff;
+
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #e8efff;
+  --accent-text: #1d4ed8;
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.28);
+
+  --ok: #15803d;
+  --ok-soft: #e7f6ec;
+  --attention: #b45309;
+  --attention-soft: #fdf3e2;
+  --error: #c0262d;
+  --error-soft: #fdecec;
+  --missing: #64748b;
+  --missing-soft: #eef1f5;
+  --unknown: #8892a3;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-lg: 0 18px 50px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+  --scrim: rgba(15, 23, 42, 0.36);
+  --code-bg: #0f172a;
+  --code-text: #dbe4f3;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b0f17;
+  --bg-sunken: #080b11;
+  --surface: #111723;
+  --surface-raised: #161d2b;
+  --surface-hover: #1a2231;
+  --surface-active: #212b3d;
+  --border: #222b3a;
+  --border-strong: #2f3a4d;
+  --text: #e6ebf3;
+  --text-muted: #9aa6b8;
+  --text-subtle: #6b778a;
+  --text-inverse: #0b0f17;
+
+  --accent: #4f8cff;
+  --accent-hover: #6a9dff;
+  --accent-soft: rgba(79, 140, 255, 0.14);
+  --accent-text: #8db4ff;
+  --focus-ring: 0 0 0 3px rgba(79, 140, 255, 0.35);
+
+  --ok: #3fbf6f;
+  --ok-soft: rgba(63, 191, 111, 0.13);
+  --attention: #f0a43a;
+  --attention-soft: rgba(240, 164, 58, 0.13);
+  --error: #f26369;
+  --error-soft: rgba(242, 99, 105, 0.13);
+  --missing: #8391a7;
+  --missing-soft: rgba(131, 145, 167, 0.13);
+  --unknown: #6b778a;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
+  --scrim: rgba(3, 6, 12, 0.6);
+  --code-bg: #070a10;
+  --code-text: #cfd8e6;
+}

@@ -1,0 +1,20 @@
+[package]
+name = "devpilot-core"
+description = "DevPilot domain, use cases and system adapters (no GUI dependencies)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json = { workspace = true, features = ["preserve_order"] }
+thiserror.workspace = true
+libc.workspace = true
+regex = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+
+[dev-dependencies]
+tempfile.workspace = true

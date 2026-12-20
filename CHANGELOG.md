@@ -1,73 +1,101 @@
-## 0.3.5-preview
-
-- Add dedicated access configuration buttons for MySQL, MariaDB, PostgreSQL, and Redis.
-- Scope SQL accounts to an existing database and Redis ACL users to an explicit key pattern.
-- Enable only the access action for the selected, installed, running server.
-
-## 0.3.4-preview
-
-- Add MySQL account setup for local GUI database clients.
-- Use privileged socket authentication without changing root credentials or saving passwords.
-- Default to one-database privileges; make local-admin privileges an explicit choice.
-
-## 0.4.0-preview
-
-- Add the Developer Productivity Toolkit for RTK, Serena, ccusage, and claude-mem.
-- Add claude-mem detection, OpenCode and Claude Code installer launchers, local worker health checks, and telemetry controls.
-- Add unit tests for claude-mem data paths, client detection, and worker port parsing.
-- Keep claude-mem memory data user-owned and untouched by DevPilot.
-
-## 0.4.1-preview
-
-- Request `ccusage@latest` explicitly when running reports through npx, avoiding stale cached package versions.
-
-## 0.4.2-preview
-
-- Fix claude-mem Install / Update to launch its interactive installer in a visible terminal.
-- Add MATE and XFCE terminal support for interactive installers.
-
-## 0.5.1-preview
-
-- Include top-level project workspace directories in migration archives, preserving Git metadata and executable permissions.
-- Exclude `.env*`, credentials, dependency folders and generated build caches from workspace copies.
-- Preview workspace files during import and back up overwritten destination project files.
-
-## 0.5.0-preview
-
-- Add portable workstation migration export/import in Backup & Recovery.
-- Preview selected configuration files before restore and create a destination safety backup.
-- Exclude private keys, credential stores, database data, project files, installed packages, and binaries.
-- Rewrite source-home paths in JSON configuration when restoring to a different Linux user/home.
-
-## 0.5.2-preview
-
-- Make project-folder inclusion in Workstation Migration an explicit opt-in checkbox; default export contains configuration only.
-
-## 0.5.3-preview
-
-- Clarify that Workspace Root configuration is always backed up; only project folders and their files are optional.
-
 # Changelog
 
 All notable DevPilot preview releases are documented here.
 
 ## Unreleased
 
-### Fixed
-- Desktop and application-menu launchers now use a stable per-user installed copy instead of the source checkout path, avoiding stale working-directory errors after the repository is moved.
-- GitHub CLI installation now runs in the background with a visible indeterminate progress indicator and completion/error feedback.
-- Git profile rows now display per-account GitHub CLI authentication status and can be refreshed from the UI.
+- Import also accepts safety backups (`.tar.gz`) from Create backup now and the classic app, with secrets redacted on the way in. Import is now a reviewed plan: DevPilot compares the bundle with this machine, recommends what to bring over (profiles that reuse your existing SSH host and key, workspaces remapped to differently spelled folders, missing SSH hosts, missing Git sections, optional take-over of manual `includeIf` rules, config files, new projects) and applies only what you tick. Existing files, projects and Git/SSH settings are never overwritten. The Git/SSH config writer no longer shadows SSH hosts you defined yourself.
 
-### Fixed
-- Desktop shortcut creation now always creates the XDG Desktop directory when needed, writes a directly executable `DevPilot.desktop` launcher with an explicit working directory, and provides a manual **Create Desktop Shortcut** action with the resulting paths.
+### DevPilot (Tauri) — Phase 3
+- Delete one old safety backup at a time from Backup & Migration, after confirmation. The newest backup and backups with unreadable manifests need an extra acknowledgement. Nothing is deleted automatically.
+- Install and update packages, install database servers, control their services and create local database accounts, each after confirmation.
+- Create, register and unregister workspaces, assign Git profiles, open a project in an agent and initialize Serena.
+- Add, edit and remove Git profiles; generate, load, copy and test SSH keys; sign in with GitHub CLI; write the Git and SSH configuration; apply an identity to one repository with rollback.
+- Install agents and tools, set up RTK, Serena (OpenCode) and claude-mem, and run ccusage and RTK usage reports.
+- Create safety backups and export or import the v1 workstation bundle. Import restores only files the format defines into the home directory.
+- Sync `package-lock.json` with the pinned Tauri versions so `npm ci` works again.
+
 
 ### Added
 - Added a **Set up HTTPS authentication** action for HTTPS Git profiles. It launches GitHub CLI's browser/device sign-in, configures Git's credential helper, and verifies the authenticated GitHub username matches the selected profile without collecting passwords or tokens.
 
 ### Fixed
+- Workstation export always includes the Workspace Root configuration, even when DevPilot has never saved a configuration file.
+- Importing a bundle that contains project folders no longer fails at the preview step; the preview lists configuration files and per-project file counts.
+- Git identities keep working after migration: per-profile include files are exported, and home-directory paths are rewritten in `~/.gitconfig`, include files and `~/.ssh/config`.
+- The import safety backup now covers every configuration file that will be overwritten (OpenCode, Claude Code, Codex and RTK configs were previously overwritten without backup).
+- Redis ACL account creation no longer reports failure after succeeding.
+- Backup and migration messages no longer show literal `\n` sequences; the UI refreshes the workspace root, workspaces and profiles after import.
+- Renaming a Git profile no longer orphans its SSH key; generated SSH aliases no longer collide.
+- `.env.example`, `.env.sample`, `.env.template` and `.env.dist` are kept when exporting project folders.
+- Export and import run in the background with a progress window instead of freezing the UI.
+- Desktop and application-menu launchers now use a stable per-user installed copy instead of the source checkout path, avoiding stale working-directory errors after the repository is moved.
+- GitHub CLI installation now runs in the background with a visible indeterminate progress indicator and completion/error feedback.
+- Git profile rows now display per-account GitHub CLI authentication status and can be refreshed from the UI.
+- Desktop shortcut creation now always creates the XDG Desktop directory when needed, writes a directly executable `DevPilot.desktop` launcher with an explicit working directory, and provides a manual **Create Desktop Shortcut** action with the resulting paths.
 - Applying a Git profile now detects the repository from which DevPilot was launched and writes the selected commit author name and email to that repository's local Git configuration.
 - Added a project-folder picker for cases where DevPilot was launched outside the target repository.
 - Verifies the resulting local Git identity and backs up the target repository's `.git/config` before changing it; restores the saved file if applying or verification fails.
+
+### Security
+- Credentials embedded in Git remote URLs (`https://user:token@…`) and `http.extraheader` lines are removed from exported project `.git/config` files; `.git-credentials`, `.netrc`, `.pgpass` and `.npmrc` auth lines are excluded.
+- Secret-like values in exported TOML configuration (e.g. `~/.codex/config.toml`) are now redacted.
+- Redacted values are replaced with a placeholder instead of being deleted; import keeps the destination machine's existing secrets and never writes the placeholder.
+- Git identity and SSH alias rendering validates and quotes all values, preventing configuration injection through profile fields or imported configuration.
+- MySQL string literals double single quotes, which is safe whether or not `NO_BACKSLASH_ESCAPES` is enabled.
+- Import rejects symbolic-link members and archives that exceed entry-count or size limits.
+
+### Documentation
+- Added the product and architecture audit, technology stack evaluation, target architecture, information architecture, feature migration matrix, roadmap and ADRs under `docs/`.
+
+## [0.5.3-preview]
+
+- Clarify that Workspace Root configuration is always backed up; only project folders and their files are optional.
+
+## [0.5.2-preview]
+
+- Make project-folder inclusion in Workstation Migration an explicit opt-in checkbox; default export contains configuration only.
+
+## [0.5.1-preview]
+
+- Include top-level project workspace directories in migration archives, preserving Git metadata and executable permissions.
+- Exclude `.env*`, credentials, dependency folders and generated build caches from workspace copies.
+- Preview workspace files during import and back up overwritten destination project files.
+
+## [0.5.0-preview]
+
+- Add portable workstation migration export/import in Backup & Recovery.
+- Preview selected configuration files before restore and create a destination safety backup.
+- Exclude private keys, credential stores, database data, project files, installed packages, and binaries.
+- Rewrite source-home paths in JSON configuration when restoring to a different Linux user/home.
+
+## [0.4.2-preview]
+
+- Fix claude-mem Install / Update to launch its interactive installer in a visible terminal.
+- Add MATE and XFCE terminal support for interactive installers.
+
+## [0.4.1-preview]
+
+- Request `ccusage@latest` explicitly when running reports through npx, avoiding stale cached package versions.
+
+## [0.4.0-preview]
+
+- Add the Developer Productivity Toolkit for RTK, Serena, ccusage, and claude-mem.
+- Add claude-mem detection, OpenCode and Claude Code installer launchers, local worker health checks, and telemetry controls.
+- Add unit tests for claude-mem data paths, client detection, and worker port parsing.
+- Keep claude-mem memory data user-owned and untouched by DevPilot.
+
+## [0.3.5-preview]
+
+- Add dedicated access configuration buttons for MySQL, MariaDB, PostgreSQL, and Redis.
+- Scope SQL accounts to an existing database and Redis ACL users to an explicit key pattern.
+- Enable only the access action for the selected, installed, running server.
+
+## [0.3.4-preview]
+
+- Add MySQL account setup for local GUI database clients.
+- Use privileged socket authentication without changing root credentials or saving passwords.
+- Default to one-database privileges; make local-admin privileges an explicit choice.
 
 ## [0.3.0-preview] - 2026-11-20
 

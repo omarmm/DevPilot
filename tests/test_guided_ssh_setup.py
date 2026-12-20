@@ -30,7 +30,9 @@ class GuidedSSHSetupTests(unittest.TestCase):
         wizard = self.methods["setup_ssh"]
         self.assertIn("SafeConfigEditor.replace_block", wizard)
         self.assertTrue("self.cfg.data['git_profiles']" in wizard or 'self.cfg.data["git_profiles"]' in wizard)
-        self.assertIn("IdentitiesOnly yes", wizard)
+        # Alias rendering is shared with "Apply assigned profiles"; its output is verified
+        # behaviourally in test_workstation_migration.GitConfigRendering.
+        self.assertIn("render_ssh_alias_block", wizard)
         self.assertIn("ConnectTimeout", wizard)
         self.assertIn("successfully authenticated", wizard.lower())
 
