@@ -153,12 +153,12 @@ export const api = {
   async chooseSavePath(suggested: string): Promise<string | null> {
     if (!isNative()) return suggested;
     const { save } = await import("@tauri-apps/plugin-dialog");
-    return save({ defaultPath: suggested, filters: [{ name: "DevPilot workstation bundle (.zip)", extensions: ["zip"] }, { name: "All files", extensions: ["*"] }] });
+    return save({ defaultPath: suggested, filters: [{ name: "Bundle or safety backup (.zip, .tar.gz)", extensions: ["zip", "gz", "tgz"] }, { name: "All files", extensions: ["*"] }] });
   },
   async chooseBundle(): Promise<string | null> {
     if (!isNative()) return "/home/dev/devpilot-workstation.devpilot.zip";
     const { open } = await import("@tauri-apps/plugin-dialog");
-    return open({ multiple: false, directory: false, filters: [{ name: "DevPilot workstation bundle (.zip)", extensions: ["zip"] }, { name: "All files", extensions: ["*"] }] });
+    return open({ multiple: false, directory: false, filters: [{ name: "Bundle or safety backup (.zip, .tar.gz)", extensions: ["zip", "gz", "tgz"] }, { name: "All files", extensions: ["*"] }] });
   },
   tasks: () => call<TaskSnapshot[]>("tasks_list"),
   cancelTask: (id: number) => call<void>("task_cancel", { id }),

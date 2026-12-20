@@ -4,7 +4,7 @@ All notable DevPilot preview releases are documented here.
 
 ## Unreleased
 
-- Import is now a reviewed plan: DevPilot compares the bundle with this machine, recommends what to bring over (profiles that reuse your existing SSH host and key, workspaces remapped to differently spelled folders, missing SSH hosts, missing Git sections, optional take-over of manual `includeIf` rules, config files, new projects) and applies only what you tick. Existing files, projects and Git/SSH settings are never overwritten. The Git/SSH config writer no longer shadows SSH hosts you defined yourself.
+- Import also accepts safety backups (`.tar.gz`) from Create backup now and the classic app, with secrets redacted on the way in. Import is now a reviewed plan: DevPilot compares the bundle with this machine, recommends what to bring over (profiles that reuse your existing SSH host and key, workspaces remapped to differently spelled folders, missing SSH hosts, missing Git sections, optional take-over of manual `includeIf` rules, config files, new projects) and applies only what you tick. Existing files, projects and Git/SSH settings are never overwritten. The Git/SSH config writer no longer shadows SSH hosts you defined yourself.
 
 ### DevPilot (Tauri) — Phase 3
 - Delete one old safety backup at a time from Backup & Migration, after confirmation. The newest backup and backups with unreadable manifests need an extra acknowledgement. Nothing is deleted automatically.

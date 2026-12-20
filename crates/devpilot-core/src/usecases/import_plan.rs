@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::migration::{
-    Bundle, CONFIG, PROFILE_DIR, open_bundle, read_member, reject_symlinks, restore_root,
+    Bundle, CONFIG, PROFILE_DIR, open_any, read_member, reject_symlinks, restore_root,
     restored_text, zip_error,
 };
 use super::{Ctx, backups, git_actions};
@@ -731,7 +731,7 @@ fn build(ctx: &Ctx, bundle: &mut Bundle) -> CoreResult<Built> {
 }
 
 pub fn plan(ctx: &Ctx, path: &str) -> CoreResult<ImportPlan> {
-    let mut bundle = open_bundle(&super::migration::absolute(path)?)?;
+    let mut bundle = open_any(&super::migration::absolute(path)?)?;
     Ok(build(ctx, &mut bundle)?.plan)
 }
 
@@ -771,7 +771,7 @@ pub fn apply(
     accepted: &[String],
     progress: super::migration::Progress<'_>,
 ) -> CoreResult<ApplyReport> {
-    let mut bundle = open_bundle(path)?;
+    let mut bundle = open_any(path)?;
     let Built { ops, .. } = build(ctx, &mut bundle)?;
     let accepted: HashSet<&str> = accepted.iter().map(String::as_str).collect();
     let mut chosen: Vec<Op> = ops
@@ -963,7 +963,7 @@ pub fn apply(
 
 pub fn apply_task(ctx: &Ctx, path: &str, accepted: Vec<String>) -> CoreResult<TaskId> {
     let path = super::migration::absolute(path)?;
-    open_bundle(&path)?;
+    open_any(&path)?;
     let owned = ctx.clone();
     ctx.tasks.spawn(
         "Import selected changes",
@@ -1240,6 +1240,46 @@ mod tests {
                 .git_profiles()
                 .iter()
                 .any(|_| true)
+        );
+    }
+
+    #[test]
+    fn safety_backup_archive_can_be_planned_and_applied() {
+        let target = tempfile::tempdir().unwrap();
+        let dst = fs::canonicalize(target.path()).unwrap();
+        let stage = tempfile::tempdir().unwrap();
+        let root = stage.path().join("20260101-000000-000001");
+        fs::create_dir_all(root.join(".ssh")).unwrap();
+        fs::create_dir_all(root.join(".config/linux-work-setup")).unwrap();
+        fs::write(root.join("manifest.json"), r#"{"items":[]}"#).unwrap();
+        fs::write(
+            root.join(".ssh/config"),
+            "Host old-box\n  HostName 10.1.1.1\n  User u\n",
+        )
+        .unwrap();
+        fs::write(root.join(".config/linux-work-setup/config.json"), r#"{"schema_version":2,"settings":{"workspace_root":"/home/olduser/Projects"},"workspaces":[],"git_profiles":[]}"#).unwrap();
+        let archive = dst.join("backup.tar.gz");
+        let status = std::process::Command::new("tar")
+            .args([
+                "-czf",
+                archive.to_str().unwrap(),
+                "-C",
+                stage.path().to_str().unwrap(),
+                "20260101-000000-000001",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let c = ctx(&dst);
+        let plan = plan(&c, archive.to_str().unwrap()).unwrap();
+        assert_eq!(plan.source_home, "/home/olduser");
+        item(&plan, "ssh:old-box");
+        let mut quiet = |_: &str| Ok(());
+        apply(&c, &archive, &["ssh:old-box".to_string()], &mut quiet).unwrap();
+        assert!(
+            fs::read_to_string(dst.join(".ssh/config"))
+                .unwrap()
+                .contains("Host old-box")
         );
     }
 }

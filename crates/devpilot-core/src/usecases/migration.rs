@@ -397,6 +397,139 @@ pub(super) fn open_bundle(path: &Path) -> CoreResult<Bundle> {
     })
 }
 
+/// Whether a path looks like a safety backup archive rather than a bundle.
+pub(super) fn is_safety_archive(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    name.ends_with(".tar.gz") || name.ends_with(".tgz")
+}
+
+/// The user's home directory on the machine that made a safety backup, inferred
+/// from absolute paths inside its configuration.
+fn infer_source_home(texts: &[String]) -> String {
+    let re = regex::Regex::new(r"(/home/[^/\s\x22']+|/root|/Users/[^/\s\x22']+)").expect("valid");
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for text in texts {
+        for m in re.find_iter(text) {
+            *counts.entry(m.as_str().to_string()).or_default() += 1;
+        }
+    }
+    counts
+        .into_iter()
+        .max_by_key(|(_, n)| *n)
+        .map(|(home, _)| home)
+        .unwrap_or_default()
+}
+
+/// Convert a DevPilot/classic safety backup (`.tar.gz`) into a temporary bundle
+/// so it can go through the same reviewed import. The caller removes the file.
+pub(super) fn bundle_from_safety_backup(archive_path: &Path) -> CoreResult<PathBuf> {
+    let file = File::open(archive_path)
+        .map_err(|_| CoreError::not_found("The backup file was not found."))?;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut manifest_seen = false;
+    let mut total = 0u64;
+    let entries = archive
+        .entries()
+        .map_err(|_| CoreError::invalid("Not a DevPilot backup."))?;
+    for entry in entries {
+        let mut entry = entry.map_err(|_| CoreError::invalid("The backup archive is damaged."))?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let path = entry
+            .path()
+            .map_err(|_| CoreError::invalid("Unsafe path detected in backup."))?
+            .to_string_lossy()
+            .into_owned();
+        // Layout: <backup id>/<relative path>
+        let Some((_, relative)) = path.split_once('/') else {
+            continue;
+        };
+        if relative == "manifest.json" {
+            manifest_seen = true;
+            continue;
+        }
+        if !plain_relative(relative) || !allowed_home_member(relative) {
+            continue;
+        }
+        total += entry.size();
+        if entry.size() > MAX_CONFIG_BYTES || total > MAX_CONFIG_BYTES * 4 {
+            return Err(CoreError::invalid("Backup is too large to restore safely."));
+        }
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data)?;
+        files.push((relative.to_string(), data));
+    }
+    if !manifest_seen {
+        return Err(CoreError::invalid(
+            "This archive is not a DevPilot safety backup.",
+        ));
+    }
+    let texts: Vec<String> = files
+        .iter()
+        .map(|(_, d)| String::from_utf8_lossy(d).into_owned())
+        .collect();
+    let source_home = infer_source_home(&texts);
+    let unique = format!(
+        "devpilot-import-{}-{}.zip",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default()
+    );
+    let target = std::env::temp_dir().join(unique);
+    let out = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&target)?;
+    fs::set_permissions(&target, fs::Permissions::from_mode(0o600))?;
+    let mut zip = ZipWriter::new(out);
+    let mut items = Vec::new();
+    for (relative, data) in files {
+        match portable(&relative, data) {
+            Ok(content) => {
+                zip.start_file(format!("home/{relative}"), options(0o600))
+                    .map_err(zip_error)?;
+                zip.write_all(&content)?;
+                items.push(json!({"path": relative, "status": "included"}));
+            }
+            Err(err) => items
+                .push(json!({"path": relative, "status": "skipped", "reason": err.to_string()})),
+        }
+    }
+    let manifest = json!({
+        "format": FORMAT,
+        "version": VERSION,
+        "created_at": "",
+        "source_home": source_home,
+        "workspace_root": "",
+        "include_workspaces": false,
+        "items": items,
+        "note": "Converted from a safety backup archive.",
+    });
+    zip.start_file("manifest.json", options(0o600))
+        .map_err(zip_error)?;
+    zip.write_all(manifest.to_string().as_bytes())?;
+    zip.finish().map_err(zip_error)?.sync_all()?;
+    Ok(target)
+}
+
+/// Open a bundle, accepting either a bundle zip or a safety backup archive.
+pub(super) fn open_any(path: &Path) -> CoreResult<Bundle> {
+    if !is_safety_archive(path) {
+        return open_bundle(path);
+    }
+    let temp = bundle_from_safety_backup(path)?;
+    let opened = open_bundle(&temp);
+    let _ = fs::remove_file(&temp);
+    opened
+}
+
 /// Where projects will be restored: the bundle's workspace root mapped to this home.
 pub(super) fn restore_root(bundle: &mut Bundle, home: &Path) -> CoreResult<PathBuf> {
     let config = if bundle.config.iter().any(|m| m == CONFIG) {
