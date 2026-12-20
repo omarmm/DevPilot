@@ -952,7 +952,7 @@ pub fn apply(
     }
 
     if chosen.iter().any(|op| matches!(op, Op::WriteConfig)) && !profiles.is_empty() {
-        git_actions::apply_config(ctx)?;
+        git_actions::apply_config_with(ctx, false)?;
         progress("Wrote Git and SSH configuration")?;
     }
     Ok(ApplyReport {

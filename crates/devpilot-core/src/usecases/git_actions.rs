@@ -222,6 +222,11 @@ pub fn install_gh(ctx: &Ctx) -> CoreResult<TaskId> {
 /// Everything is rendered and validated before any file changes.
 /// Returns the safety backup directory.
 pub fn apply_config(ctx: &Ctx) -> CoreResult<String> {
+    apply_config_with(ctx, true)
+}
+
+/// `backup: false` is for callers that already took a safety backup in the same operation.
+pub fn apply_config_with(ctx: &Ctx, backup: bool) -> CoreResult<String> {
     let cfg = Config::load(&ctx.paths)?;
     let profiles = cfg.git_profiles();
     if profiles.is_empty() {
@@ -285,7 +290,11 @@ pub fn apply_config(ctx: &Ctx) -> CoreResult<String> {
         None
     };
 
-    let backup = backups::create(ctx, &[])?;
+    let backup = if backup {
+        backups::create(ctx, &[])?
+    } else {
+        PathBuf::new()
+    };
     for (path, content) in identities {
         atomic_write(&path, content.as_bytes(), 0o600)?;
     }
