@@ -116,7 +116,7 @@ fn amd_gpus(drm: &Path) -> Vec<Gpu> {
 }
 
 /// Free space in MiB of the filesystem holding `dir` (nearest existing parent).
-fn disk_free_mb(runner: &dyn Runner, dir: &Path) -> Option<u64> {
+pub fn disk_free_mb(runner: &dyn Runner, dir: &Path) -> Option<u64> {
     let mut target = dir.to_path_buf();
     while !target.exists() {
         target = target.parent()?.to_path_buf();

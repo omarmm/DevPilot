@@ -413,6 +413,41 @@ pub async fn models_pull(state: State<'_, AppState>, name: String) -> CoreResult
 }
 
 #[tauri::command]
+pub async fn models_export(
+    state: State<'_, AppState>,
+    name: String,
+    dest: String,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::model_transfer::export(&ctx, &name, &dest)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn models_pack(
+    state: State<'_, AppState>,
+    dir: String,
+) -> CoreResult<Vec<usecases::model_transfer::PackModel>> {
+    blocking(&state, move |ctx| {
+        usecases::model_transfer::inspect_pack(&ctx, &dir)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn models_import(
+    state: State<'_, AppState>,
+    dir: String,
+    names: Vec<String>,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::model_transfer::import(&ctx, &dir, &names)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn models_remove(state: State<'_, AppState>, name: String) -> CoreResult<TaskId> {
     blocking(&state, move |ctx| usecases::models::remove(&ctx, &name)).await
 }

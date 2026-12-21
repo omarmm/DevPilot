@@ -5,6 +5,7 @@ import type {
   BundlePreview,
   StacksSnapshot,
   ModelsSnapshot,
+  PackModel,
   ImportPlan,
   ClaudeMemAction,
   SerenaAction,
@@ -151,6 +152,14 @@ export const api = {
   models: () => call<ModelsSnapshot>("models_snapshot"),
   pullModel: (name: string) => call<number>("models_pull", { name }),
   removeModel: (name: string) => call<number>("models_remove", { name }),
+  exportModel: (name: string, dest: string) => call<number>("models_export", { name, dest }),
+  modelPack: (dir: string) => call<PackModel[]>("models_pack", { dir }),
+  importModels: (dir: string, names: string[]) => call<number>("models_import", { dir, names }),
+  async chooseFolder(): Promise<string | null> {
+    if (!isNative()) return "/media/usb";
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    return open({ multiple: false, directory: true });
+  },
   stacks: () => call<StacksSnapshot>("stacks_snapshot"),
   installStack: (id: string) => call<number>("stacks_install", { id }),
   stackContainer: (id: string, action: "start" | "stop" | "remove") => call<number>("stacks_container", { id, action }),

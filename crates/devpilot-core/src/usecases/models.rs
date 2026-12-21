@@ -66,7 +66,7 @@ fn show(port: u16, name: &str) -> Option<Value> {
         .flatten()
 }
 
-fn models_dir(ctx: &Ctx) -> std::path::PathBuf {
+pub(crate) fn models_dir(ctx: &Ctx) -> std::path::PathBuf {
     if let Some(dir) = std::env::var_os("OLLAMA_MODELS")
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_absolute())

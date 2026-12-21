@@ -74,6 +74,51 @@ export function Models() {
       onSubmit: () => start(() => api.removeModel(name)),
     });
 
+  const exportModel = async (name: string) => {
+    const dest = await api.chooseFolder();
+    if (!dest) return;
+    form.open({
+      title: `Export ${name}?`,
+      description: (
+        <>
+          Copies the model into <code>{dest}/DevPilot-Ollama-Models</code>. Every file is checked while it is copied. Use a drive formatted exFAT or ext4; FAT32 cannot hold files over 4 GB.
+        </>
+      ),
+      command: `copy ${name} → ${dest}/DevPilot-Ollama-Models`,
+      submitLabel: "Export",
+      onSubmit: () => start(() => api.exportModel(name, dest)),
+    });
+  };
+  const importModels = async () => {
+    const dir = await api.chooseFolder();
+    if (!dir) return;
+    let found;
+    try {
+      found = await api.modelPack(dir);
+    } catch (e) {
+      form.open({ title: "Nothing to import", description: e instanceof Error ? e.message : "No exported models were found in that folder.", submitLabel: "OK", onSubmit: () => {} });
+      return;
+    }
+    const usable = found.filter((m) => m.complete && !m.installed);
+    form.open({
+      title: "Import models",
+      description: usable.length === 0 ? "Nothing here can be imported. Models already installed are never overwritten." : "Models found in that folder. Installed ones are skipped. If Ollama's folder needs administrator rights you will be asked once.",
+      fields: found.map((m) => ({
+        name: m.name,
+        label: `${m.name} · ${gb(m.sizeMb)}${m.installed ? " · already installed" : m.complete ? "" : " · incomplete"}`,
+        type: "checkbox" as const,
+        initial: m.complete && !m.installed,
+      })),
+      command: `copy models from ${dir} → Ollama`,
+      submitLabel: "Import",
+      validate: (v) => (usable.some((m) => v[m.name] === true) ? null : "Choose at least one model that can be imported."),
+      onSubmit: (v) => {
+        const names = usable.filter((m) => v[m.name] === true).map((m) => m.name);
+        start(() => api.importModels(dir, names));
+      },
+    });
+  };
+
   const matches = (caps: string[]) => filter === "all" || caps.includes(filter);
   const groups = useMemo(() => {
     const by = new Map<string, NonNullable<typeof data>["suggestions"]>();
@@ -91,6 +136,7 @@ export function Models() {
         actions={
           <>
             {data?.state === "ready" && <Button size="sm" disabled={busy} onClick={addByName}>Add a model</Button>}
+            {data && data.state !== "notInstalled" && <Button size="sm" disabled={busy} onClick={() => void importModels()}>Import from folder</Button>}
             <RefreshButton onClick={() => void q.refresh()} refreshing={q.refreshing || q.loading} />
           </>
         }
@@ -136,6 +182,7 @@ export function Models() {
                       <p className="row-sub">{m.fit.detail}</p>
                       {m.loaded && <p className="row-sub">Loaded now{m.loadedGpuPercent !== null ? `, ${m.loadedGpuPercent}% in GPU memory` : ""}.</p>}
                       <div className="action-row">
+                        <Button size="sm" disabled={busy} aria-label={`Export ${m.name}`} onClick={() => void exportModel(m.name)}>Export to folder</Button>
                         <Button size="sm" disabled={busy} aria-label={`Remove ${m.name}`} onClick={() => remove(m.name)}>Remove</Button>
                       </div>
                     </ExpandRow>

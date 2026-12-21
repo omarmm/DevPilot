@@ -16,3 +16,6 @@ Hardware comes from `/proc/meminfo`, `nvidia-smi` and AMD sysfs (`/sys/class/drm
 
 ## Limits
 Only the default Ollama port is supported. There is no unload (`ollama stop`) action yet. Status: Ported (automated tests); not yet Verified on a real machine with Ollama.
+
+## Moving a model to another computer
+Export copies the model's manifest and blobs into `<folder>/DevPilot-Ollama-Models` using Ollama's own layout (`manifests/`, `blobs/`), so the folder can also be copied by hand. Import reads that layout, skips installed models, refuses incomplete ones, and checks each blob's SHA-256 (the digest in its file name) while copying through a `.partial` file. If Ollama's folder is not writable by the user (system service install), the files are checked first and then copied in one `pkexec` call that runs a fixed script and sets the folder owner's uid/gid; values are passed as arguments, never as script text. Space is checked before copying. Status: Ported (automated tests); not yet Verified with a real USB drive.

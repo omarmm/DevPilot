@@ -60,3 +60,32 @@ describe("Local Models", () => {
     await waitFor(() => expect(calls.some((c) => c.startsWith("models_remove"))).toBe(true));
   });
 });
+
+describe("Local Models transfer", () => {
+  it("exports a model to the chosen folder after confirmation", async () => {
+    const calls = recording();
+    const user = userEvent.setup();
+    render(<Models />);
+    await user.click(await screen.findByRole("button", { name: /^qwen3:8b/ }));
+    await user.click(await screen.findByRole("button", { name: "Export qwen3:8b" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/\/media\/usb\/DevPilot-Ollama-Models/, { selector: "code" })).toBeInTheDocument();
+    expect(calls.some((c) => c.startsWith("models_export"))).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(calls.some((c) => c.startsWith("models_export") && c.includes("qwen3:8b") && c.includes("/media/usb"))).toBe(true));
+  });
+
+  it("imports only the ticked models that are complete and not installed", async () => {
+    const calls = recording();
+    const user = userEvent.setup();
+    render(<Models />);
+    await user.click(await screen.findByRole("button", { name: "Import from folder" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/qwen3:8b · 5.2 GB · already installed/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/gemma3:12b .* incomplete/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(calls.some((c) => c.startsWith("models_import"))).toBe(true));
+    const call = calls.find((c) => c.startsWith("models_import"))!;
+    expect(call).toContain('"names":["qwen3:4b"]');
+  });
+});

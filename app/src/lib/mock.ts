@@ -236,7 +236,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
   };
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
-    app_info: () => ({ version: "0.6.0-alpha.7", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
+    app_info: () => ({ version: "0.6.0-alpha.8", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
     ui_prefs_get: () => ({}),
     ui_prefs_set: () => null,
     overview_snapshot: () => overview,
@@ -293,6 +293,13 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     }),
     models_pull: () => startTask("Download model", "models"),
     models_remove: () => startTask("Remove model", "models"),
+    models_export: () => startTask("Export model", "models"),
+    models_import: () => startTask("Import model", "models"),
+    models_pack: () => [
+      { name: "qwen3:4b", sizeMb: 2500, installed: false, complete: true },
+      { name: "qwen3:8b", sizeMb: 5320, installed: true, complete: true },
+      { name: "gemma3:12b", sizeMb: 8100, installed: false, complete: false },
+    ],
     stacks_snapshot: () => ({
       components: [
         { id: "mongodb", name: "MongoDB", description: "Document database, run in a Docker container.", state: "missing", method: "docker", preview: "docker run -d --name devpilot-mongodb --restart unless-stopped -p 127.0.0.1:27017:27017 -v devpilot-mongodb-data:/data/db mongo:7", port: 27017, note: null, warning: null, projects: [{ name: "shop-api", path: `${HOME}/Projects/shop-api`, reasons: ["package.json uses mongoose"] }], hidden: false },

@@ -209,6 +209,13 @@ export interface Hardware {
   diskFreeMb: number | null;
 }
 
+export interface PackModel {
+  name: string;
+  sizeMb: number;
+  installed: boolean;
+  complete: boolean;
+}
+
 export interface ModelsSnapshot {
   state: "ready" | "notRunning" | "notInstalled";
   version: string | null;
