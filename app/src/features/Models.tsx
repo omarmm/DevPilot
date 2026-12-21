@@ -5,7 +5,7 @@ import { Button, Callout, Card, ErrorState, ExpandList, ExpandRow, PageHeader, R
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import { useTasks } from "../lib/tasks";
-import type { Hardware, Health, ModelFit } from "../lib/types";
+import type { Hardware, Health, ModelFit, Tuning } from "../lib/types";
 
 const FIT_HEALTH: Record<ModelFit["level"], Health> = { gpu: "ok", partial: "attention", cpu: "attention", tooLarge: "error" };
 const CAP_LABEL: Record<string, string> = { completion: "Chat", tools: "Tools", vision: "Vision", thinking: "Reasoning", embedding: "Embeddings", insert: "Code insert" };
@@ -119,6 +119,47 @@ export function Models() {
     });
   };
 
+  const tuningText = (t: Tuning) =>
+    [
+      `Flash Attention ${t.flashAttention ? "on" : "off"}`,
+      `KV cache ${t.kvCache}`,
+      `context ${t.context ?? "default"}`,
+      `parallel ${t.parallel ?? "default"}`,
+      `max loaded ${t.maxLoaded ?? "default"}`,
+    ].join(" · ");
+  const editTuning = () => {
+    const cur = data!.tuning.effective;
+    const numbers = (values: number[]) => [{ value: "", label: "Ollama default" }, ...values.map((n) => ({ value: String(n), label: String(n) }))];
+    form.open({
+      title: "Performance settings",
+      description: "Applies to the Ollama service and restarts it, which unloads models currently in memory. A smaller context and a compressed KV cache leave more GPU memory for the model itself.",
+      fields: [
+        { name: "flash", label: "Flash Attention", type: "checkbox", initial: cur.flashAttention },
+        { name: "kv", label: "KV cache precision", type: "select", initial: cur.kvCache, options: [{ value: "f16", label: "f16 (default, most accurate)" }, { value: "q8_0", label: "q8_0 (about half the memory)" }, { value: "q4_0", label: "q4_0 (about a quarter, some quality loss)" }], help: "q8_0 and q4_0 need Flash Attention." },
+        { name: "context", label: "Default context length (tokens)", type: "select", initial: cur.context === null ? "" : String(cur.context), options: numbers([2048, 4096, 8192, 16384, 32768, 65536, 131072]) },
+        { name: "parallel", label: "Parallel requests", type: "select", initial: cur.parallel === null ? "" : String(cur.parallel), options: numbers([1, 2, 4, 8]) },
+        { name: "max", label: "Models kept loaded at once", type: "select", initial: cur.maxLoaded === null ? "" : String(cur.maxLoaded), options: numbers([1, 2, 3, 4]) },
+      ],
+      command: "write /etc/systemd/system/ollama.service.d/devpilot.conf, then restart ollama",
+      submitLabel: "Apply and restart",
+      validate: (v) => (v.kv !== "f16" && v.flash !== true ? "A compressed KV cache needs Flash Attention turned on." : null),
+      onSubmit: (v) => {
+        const num = (x: string | boolean | undefined) => (x === "" ? null : Number(x));
+        const tuning: Tuning = { flashAttention: v.flash === true, kvCache: v.kv as Tuning["kvCache"], context: num(v.context), parallel: num(v.parallel), maxLoaded: num(v.max) };
+        start(() => api.applyTuning(tuning));
+      },
+    });
+  };
+  const resetTuning = () =>
+    form.open({
+      title: "Reset performance settings?",
+      description: "Removes DevPilot's settings file and restarts Ollama with its defaults.",
+      command: "remove /etc/systemd/system/ollama.service.d/devpilot.conf, then restart ollama",
+      submitLabel: "Reset and restart",
+      danger: true,
+      onSubmit: () => start(() => api.resetTuning()),
+    });
+
   const matches = (caps: string[]) => filter === "all" || caps.includes(filter);
   const groups = useMemo(() => {
     const by = new Map<string, NonNullable<typeof data>["suggestions"]>();
@@ -151,6 +192,22 @@ export function Models() {
             <p className="row-sub">{hardwareSummary(data.hardware)}</p>
             {data.version && <p className="row-sub">Ollama {data.version}</p>}
           </Card>
+          {data.state !== "notInstalled" && (
+            <Card padded>
+              <p className="row-title">Performance</p>
+              {data.tuning.service ? (
+                <>
+                  <p className="row-sub">{tuningText(data.tuning.effective)}</p>
+                  <div className="action-row">
+                    <Button size="sm" disabled={busy} onClick={editTuning}>Edit settings</Button>
+                    {data.tuning.managed && <Button size="sm" disabled={busy} onClick={resetTuning}>Reset to defaults</Button>}
+                  </div>
+                </>
+              ) : (
+                <p className="row-sub">Ollama is not a systemd service here, so DevPilot cannot change its settings. Set OLLAMA_FLASH_ATTENTION=1, OLLAMA_KV_CACHE_TYPE=q8_0 and OLLAMA_CONTEXT_LENGTH in the environment where you start <code>ollama serve</code>.</p>
+              )}
+            </Card>
+          )}
           {data.state === "notInstalled" && (
             <Callout tone="attention" title="Ollama is not installed">
               Install it from https://ollama.com/download, then refresh. The suggestions below already account for your hardware.
@@ -180,6 +237,9 @@ export function Models() {
                       <Caps caps={m.capabilities} />
                       {!m.capabilitiesKnown && <p className="row-sub">Capabilities are not reported. Update Ollama to see what this model supports.</p>}
                       <p className="row-sub">{m.fit.detail}</p>
+                      {m.advice.map((tip) => (
+                        <p key={tip} className="row-sub">Tip: {tip}</p>
+                      ))}
                       {m.loaded && <p className="row-sub">Loaded now{m.loadedGpuPercent !== null ? `, ${m.loadedGpuPercent}% in GPU memory` : ""}.</p>}
                       <div className="action-row">
                         <Button size="sm" disabled={busy} aria-label={`Export ${m.name}`} onClick={() => void exportModel(m.name)}>Export to folder</Button>

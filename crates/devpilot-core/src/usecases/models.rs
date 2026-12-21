@@ -6,10 +6,11 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::model_tuning::{self, TuningState};
 use super::{Ctx, actions};
 use crate::adapters::hardware::{self, Hardware};
 use crate::adapters::local_http;
-use crate::domain::models::{self, Fit, Suggestion};
+use crate::domain::models::{self, AdviceInput, Fit, Suggestion};
 use crate::error::{CoreError, CoreResult};
 use crate::process::CommandSpec;
 use crate::tasks::TaskId;
@@ -33,11 +34,14 @@ pub struct InstalledModel {
     pub loaded_gpu_percent: Option<u8>,
     pub loaded: bool,
     pub fit: Fit,
+    /// Settings that could move more of this model onto the GPU. Empty when none apply.
+    pub advice: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelsSnapshot {
+    pub tuning: TuningState,
     /// `ready`, `notRunning` or `notInstalled`.
     pub state: &'static str,
     pub version: Option<String>,
@@ -80,6 +84,19 @@ pub(crate) fn models_dir(ctx: &Ctx) -> std::path::PathBuf {
     ctx.paths.home().join(".ollama/models")
 }
 
+/// Bytes of KV cache per token (f16), from the architecture fields `/api/show` reports.
+fn kv_bytes_per_token(info: &Value) -> Option<u64> {
+    let m = info.get("model_info")?;
+    let arch = m.get("general.architecture")?.as_str()?;
+    let field = |k: &str| m.get(format!("{arch}.{k}")).and_then(Value::as_u64);
+    let layers = field("block_count")?;
+    let heads = field("attention.head_count")?;
+    let kv_heads = field("attention.head_count_kv").unwrap_or(heads);
+    let head_dim = field("attention.key_length")
+        .or_else(|| field("embedding_length").map(|e| e / heads.max(1)))?;
+    Some(2 * layers * kv_heads * head_dim * 2)
+}
+
 fn context_length(info: &Value) -> Option<u64> {
     info.get("model_info")?
         .as_object()?
@@ -99,6 +116,7 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
     let installed = ctx.runner.which("ollama").is_some();
     let Some(tags) = tags else {
         return Ok(ModelsSnapshot {
+            tuning: model_tuning::state(ctx),
             state: if installed {
                 "notRunning"
             } else {
@@ -111,6 +129,7 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
             models_dir: dir.to_string_lossy().into_owned(),
         });
     };
+    let tuning = model_tuning::state(ctx);
     let version =
         json_get(port, "/api/version").and_then(|v| v["version"].as_str().map(String::from));
     let running = json_get(port, "/api/ps");
@@ -149,13 +168,33 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
             let details = &m["details"];
             let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
             let load = loaded(&name);
+            let fit = models::fit(size_mb, &hardware);
+            let quantization = text(&details["quantization_level"]);
+            let model_context = info.as_ref().and_then(context_length);
+            let advice = if fit.level == models::FitLevel::Partial {
+                models::advice(&AdviceInput {
+                    weights_mb: size_mb,
+                    quantization: &quantization,
+                    kv_bytes_per_token: info.as_ref().and_then(kv_bytes_per_token),
+                    model_context,
+                    current_context: tuning
+                        .effective
+                        .context
+                        .unwrap_or(model_tuning::DEFAULT_CONTEXT),
+                    kv_cache: &tuning.effective.kv_cache,
+                    vram_total_mb: hardware.vram_total_mb(),
+                })
+            } else {
+                Vec::new()
+            };
             Some(InstalledModel {
-                fit: models::fit(size_mb, &hardware),
+                advice,
+                fit,
                 size_mb,
                 family: text(&details["family"]),
                 parameter_size: text(&details["parameter_size"]),
-                quantization: text(&details["quantization_level"]),
-                context_length: info.as_ref().and_then(context_length),
+                quantization,
+                context_length: model_context,
                 capabilities_known: caps.is_some(),
                 capabilities: caps.unwrap_or_default(),
                 modified_at: text(&m["modified_at"]),
@@ -170,6 +209,7 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
     models.sort_by(|a, b| a.name.cmp(&b.name));
     let names: Vec<String> = models.iter().map(|m| m.name.clone()).collect();
     Ok(ModelsSnapshot {
+        tuning,
         state: "ready",
         version,
         suggestions: models::suggestions(&hardware, &names),

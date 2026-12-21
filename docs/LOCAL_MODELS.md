@@ -19,3 +19,12 @@ Only the default Ollama port is supported. There is no unload (`ollama stop`) ac
 
 ## Moving a model to another computer
 Export copies the model's manifest and blobs into `<folder>/DevPilot-Ollama-Models` using Ollama's own layout (`manifests/`, `blobs/`), so the folder can also be copied by hand. Import reads that layout, skips installed models, refuses incomplete ones, and checks each blob's SHA-256 (the digest in its file name) while copying through a `.partial` file. If Ollama's folder is not writable by the user (system service install), the files are checked first and then copied in one `pkexec` call that runs a fixed script and sets the folder owner's uid/gid; values are passed as arguments, never as script text. Space is checked before copying. Status: Ported (automated tests); not yet Verified with a real USB drive.
+
+## Performance settings
+A model that does not fit in VRAM runs its remaining layers on the CPU from system RAM, which is much slower (disk is only touched when RAM runs out, and is slower still). Besides a smaller model or quantization, two settings give the GPU more room:
+- **KV cache precision** (`OLLAMA_KV_CACHE_TYPE`, needs `OLLAMA_FLASH_ATTENTION=1`): q8_0 is about half the f16 size, q4_0 about a quarter with some quality loss.
+- **Default context length** (`OLLAMA_CONTEXT_LENGTH`): the cache grows with the context.
+
+DevPilot estimates the cache from the model's own fields (`block_count`, `head_count_kv`, key length or embedding size) as `2 x layers x kv_heads x head_dim x 2 bytes` per token at f16, and compares weights + cache + 400 MB with total VRAM. It is an estimate: runtime buffers and other programs also use VRAM. `OLLAMA_NUM_PARALLEL` and `OLLAMA_MAX_LOADED_MODELS` stop several requests or models from sharing memory.
+
+Settings are written to `/etc/systemd/system/ollama.service.d/devpilot.conf` by one `pkexec` call that runs a fixed script (the file text is an argument), then `systemctl daemon-reload` and `systemctl restart ollama`. DevPilot then reads the service's Environment and reports if another drop-in overrides a value. Restarting unloads models currently in memory. Status: Ported (automated tests); not yet Verified against a real Ollama service.

@@ -104,6 +104,8 @@ pub fn run() {
             commands::models_snapshot,
             commands::models_pull,
             commands::models_remove,
+            commands::models_tuning_apply,
+            commands::models_tuning_reset,
             commands::models_export,
             commands::models_pack,
             commands::models_import,

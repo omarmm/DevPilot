@@ -89,3 +89,27 @@ describe("Local Models transfer", () => {
     expect(call).toContain('"names":["qwen3:4b"]');
   });
 });
+
+describe("Local Models performance", () => {
+  it("shows a tip for a partly-on-CPU model and applies settings after confirmation", async () => {
+    const calls = recording();
+    const user = userEvent.setup();
+    render(<Models />);
+    await user.click(await screen.findByRole("button", { name: /^qwen2.5-coder:14b/ }));
+    expect(screen.getByText(/Tip: Turn on Flash Attention with a q8_0 KV cache/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit settings" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.selectOptions(within(dialog).getByLabelText(/KV cache precision/), "q8_0");
+    await user.click(within(dialog).getByRole("button", { name: "Apply and restart" }));
+    expect(within(dialog).getByText(/needs Flash Attention/)).toBeInTheDocument();
+    expect(calls.some((c) => c.startsWith("models_tuning_apply"))).toBe(false);
+    await user.click(within(dialog).getByLabelText("Flash Attention"));
+    await user.selectOptions(within(dialog).getByLabelText(/Default context length/), "8192");
+    await user.click(within(dialog).getByRole("button", { name: "Apply and restart" }));
+    await waitFor(() => expect(calls.some((c) => c.startsWith("models_tuning_apply"))).toBe(true));
+    const call = calls.find((c) => c.startsWith("models_tuning_apply"))!;
+    expect(call).toContain('"flashAttention":true');
+    expect(call).toContain('"kvCache":"q8_0"');
+    expect(call).toContain('"context":8192');
+  });
+});

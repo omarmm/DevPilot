@@ -133,6 +133,91 @@ pub struct Suggestion {
     pub best: bool,
 }
 
+/// Inputs for [`advice`]: what a loaded copy of the model costs in GPU memory.
+pub struct AdviceInput<'a> {
+    pub weights_mb: u64,
+    pub quantization: &'a str,
+    pub kv_bytes_per_token: Option<u64>,
+    pub model_context: Option<u64>,
+    pub current_context: u32,
+    /// `f16`, `q8_0` or `q4_0`.
+    pub kv_cache: &'a str,
+    pub vram_total_mb: u64,
+}
+
+const CONTEXT_STEPS: [u32; 5] = [2048, 4096, 8192, 16384, 32768];
+/// Runtime buffers and driver reserve that the weights and KV cache must leave free.
+const RESERVE_MB: u64 = 400;
+
+fn kv_factor(kind: &str) -> f64 {
+    match kind {
+        "q8_0" => 0.5,
+        "q4_0" => 0.25,
+        _ => 1.0,
+    }
+}
+
+fn kv_mb(per_token: u64, tokens: u32, kind: &str) -> u64 {
+    (per_token as f64 * f64::from(tokens) * kv_factor(kind) / 1_048_576.0).ceil() as u64
+}
+
+/// Concrete, honest steps to get a partly-on-CPU model fully into GPU memory.
+/// Returns nothing when there is no GPU, or the weights and cache already fit.
+pub fn advice(input: &AdviceInput) -> Vec<String> {
+    let gb = |mb: u64| format!("{:.1} GB", mb as f64 / 1024.0);
+    if input.vram_total_mb == 0 {
+        return Vec::new();
+    }
+    let weights_need = input.weights_mb + RESERVE_MB;
+    if weights_need > input.vram_total_mb {
+        let mut out = vec![format!(
+            "The model alone ({}) does not fit in {} of GPU memory, so no setting can put all of it on the GPU. Use a smaller model or quantization.",
+            gb(input.weights_mb),
+            gb(input.vram_total_mb)
+        )];
+        let q = input.quantization.to_ascii_uppercase();
+        if q.starts_with("Q8")
+            || q.starts_with("F16")
+            || q.starts_with("Q6")
+            || q.starts_with("BF16")
+        {
+            out.push(format!(
+                "This copy is {q}. A Q4_K_M version is roughly half the size."
+            ));
+        }
+        return out;
+    }
+    let Some(per_token) = input.kv_bytes_per_token else {
+        return Vec::new();
+    };
+    let limit = input.model_context.unwrap_or(u64::from(u32::MAX));
+    let fits = |tokens: u32, kind: &str| {
+        input.weights_mb + kv_mb(per_token, tokens, kind) + RESERVE_MB <= input.vram_total_mb
+    };
+    let now = input.current_context;
+    if fits(now, input.kv_cache) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if input.kv_cache == "f16" && fits(now, "q8_0") {
+        out.push(format!(
+            "Turn on Flash Attention with a q8_0 KV cache: it halves the cache and would fit the model entirely in GPU memory at {now} tokens."
+        ));
+    }
+    if let Some(tokens) = CONTEXT_STEPS
+        .iter()
+        .rev()
+        .copied()
+        .find(|&t| t < now && u64::from(t) <= limit && fits(t, input.kv_cache))
+    {
+        out.push(format!("Lower the default context to {tokens} tokens (now {now}) to fit the model entirely in GPU memory."));
+    } else if out.is_empty() {
+        let needed = kv_mb(per_token, now, input.kv_cache);
+        out.push(format!("The context cache needs about {} at {now} tokens and does not leave enough room even at 2048. Try a smaller quantization.", gb(needed)));
+    }
+    out
+}
+
 /// Catalogue entries that are not installed, with fit; the largest model that fits fully
 /// in the GPU (or in RAM when there is no GPU) is marked best in each use case.
 pub fn suggestions(hw: &Hardware, installed: &[String]) -> Vec<Suggestion> {
@@ -238,5 +323,59 @@ mod tests {
     fn names_are_validated() {
         assert!(valid_name("qwen3:8b") && valid_name("hf.co/user/repo:Q4_K_M"));
         assert!(!valid_name("x; rm -rf /") && !valid_name("../x") && !valid_name("a b"));
+    }
+
+    #[test]
+    fn advice_points_to_settings_that_actually_fit() {
+        // 8 GB card, 5.2 GB model, ~144 KiB of f16 cache per token.
+        let base = AdviceInput {
+            weights_mb: 5300,
+            quantization: "Q4_K_M",
+            kv_bytes_per_token: Some(147_456),
+            model_context: Some(40960),
+            current_context: 32768,
+            kv_cache: "f16",
+            vram_total_mb: 8188,
+        };
+        let a = advice(&base);
+        assert!(a.iter().any(|l| l.contains("q8_0")), "{a:?}");
+        // Fits already: no advice.
+        assert!(
+            advice(&AdviceInput {
+                current_context: 4096,
+                ..base
+            })
+            .is_empty()
+        );
+        // Weights larger than VRAM: say so, and mention the smaller quantization.
+        let big = advice(&AdviceInput {
+            weights_mb: 9000,
+            quantization: "Q8_0",
+            current_context: 4096,
+            ..base
+        });
+        assert!(big[0].contains("does not fit") && big.iter().any(|l| l.contains("Q4_K_M")));
+        // No GPU: nothing to tune.
+        assert!(
+            advice(&AdviceInput {
+                vram_total_mb: 0,
+                ..base
+            })
+            .is_empty()
+        );
+        // Needs a smaller context when q8 alone is not enough.
+        let tight = advice(&AdviceInput {
+            weights_mb: 7000,
+            kv_bytes_per_token: Some(400_000),
+            current_context: 32768,
+            kv_cache: "q8_0",
+            ..base
+        });
+        assert!(
+            tight
+                .iter()
+                .any(|l| l.contains("Lower the default context")),
+            "{tight:?}"
+        );
     }
 }

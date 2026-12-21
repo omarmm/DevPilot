@@ -236,7 +236,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
   };
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
-    app_info: () => ({ version: "0.6.0-alpha.8", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
+    app_info: () => ({ version: "0.6.0-alpha.9", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
     ui_prefs_get: () => ({}),
     ui_prefs_set: () => null,
     overview_snapshot: () => overview,
@@ -279,10 +279,11 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     models_snapshot: () => ({
       state: "ready",
       version: "0.9.0",
+      tuning: { service: true, managed: false, effective: { flashAttention: false, kvCache: "f16", context: null, parallel: null, maxLoaded: null } },
       hardware: { gpus: [{ name: "NVIDIA GeForce RTX 4060", vendor: "NVIDIA", vramTotalMb: 8188, vramFreeMb: 7000 }], ramTotalMb: 31900, ramAvailableMb: 24000, cpuThreads: 16, diskFreeMb: 220000 },
       models: [
-        { name: "qwen3:8b", sizeMb: 5320, family: "qwen3", parameterSize: "8.2B", quantization: "Q4_K_M", contextLength: 40960, capabilities: ["completion", "tools", "thinking"], capabilitiesKnown: true, modifiedAt: "2026-12-01T10:00:00Z", loadedGpuPercent: 100, loaded: true, fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 6.5 GB of the 8.0 GB of VRAM.", needsMb: 6630 } },
-        { name: "qwen2.5-coder:14b", sizeMb: 9000, family: "qwen2", parameterSize: "14.8B", quantization: "Q4_K_M", contextLength: 32768, capabilities: ["completion", "tools", "insert"], capabilitiesKnown: true, modifiedAt: "2026-11-20T10:00:00Z", loadedGpuPercent: null, loaded: false, fit: { level: "partial", label: "Partly on CPU", detail: "Needs about 10.7 GB; 8.0 GB of VRAM plus system memory. It runs, but slower.", needsMb: 10860 } },
+        { name: "qwen3:8b", sizeMb: 5320, family: "qwen3", parameterSize: "8.2B", quantization: "Q4_K_M", contextLength: 40960, capabilities: ["completion", "tools", "thinking"], capabilitiesKnown: true, modifiedAt: "2026-12-01T10:00:00Z", loadedGpuPercent: 100, loaded: true, advice: [], fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 6.5 GB of the 8.0 GB of VRAM.", needsMb: 6630 } },
+        { name: "qwen2.5-coder:14b", sizeMb: 9000, family: "qwen2", parameterSize: "14.8B", quantization: "Q4_K_M", contextLength: 32768, capabilities: ["completion", "tools", "insert"], capabilitiesKnown: true, modifiedAt: "2026-11-20T10:00:00Z", loadedGpuPercent: null, loaded: false, advice: ["Turn on Flash Attention with a q8_0 KV cache: it halves the cache and would fit the model entirely in GPU memory at 4096 tokens."], fit: { level: "partial", label: "Partly on CPU", detail: "Needs about 10.7 GB; 8.0 GB of VRAM plus system memory. It runs, but slower.", needsMb: 10860 } },
       ],
       suggestions: [
         { name: "qwen2.5-coder:7b", sizeMb: 4700, useCase: "Coding", caps: ["completion", "tools", "insert"], note: "Code completion and editing; supports fill-in-the-middle.", fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 5.7 GB of the 8.0 GB of VRAM.", needsMb: 5917 }, best: true },
@@ -293,6 +294,8 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     }),
     models_pull: () => startTask("Download model", "models"),
     models_remove: () => startTask("Remove model", "models"),
+    models_tuning_apply: () => startTask("Apply Ollama performance settings", "models"),
+    models_tuning_reset: () => startTask("Reset Ollama performance settings", "models"),
     models_export: () => startTask("Export model", "models"),
     models_import: () => startTask("Import model", "models"),
     models_pack: () => [

@@ -189,6 +189,7 @@ export interface InstalledModel {
   loadedGpuPercent: number | null;
   loaded: boolean;
   fit: ModelFit;
+  advice: string[];
 }
 
 export interface ModelSuggestion {
@@ -216,7 +217,22 @@ export interface PackModel {
   complete: boolean;
 }
 
+export interface Tuning {
+  flashAttention: boolean;
+  kvCache: "f16" | "q8_0" | "q4_0";
+  context: number | null;
+  parallel: number | null;
+  maxLoaded: number | null;
+}
+
+export interface TuningState {
+  service: boolean;
+  effective: Tuning;
+  managed: boolean;
+}
+
 export interface ModelsSnapshot {
+  tuning: TuningState;
   state: "ready" | "notRunning" | "notInstalled";
   version: string | null;
   hardware: Hardware;

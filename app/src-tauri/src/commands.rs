@@ -448,6 +448,22 @@ pub async fn models_import(
 }
 
 #[tauri::command]
+pub async fn models_tuning_apply(
+    state: State<'_, AppState>,
+    tuning: usecases::model_tuning::Tuning,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::model_tuning::apply(&ctx, &tuning)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn models_tuning_reset(state: State<'_, AppState>) -> CoreResult<TaskId> {
+    blocking(&state, |ctx| usecases::model_tuning::reset(&ctx)).await
+}
+
+#[tauri::command]
 pub async fn models_remove(state: State<'_, AppState>, name: String) -> CoreResult<TaskId> {
     blocking(&state, move |ctx| usecases::models::remove(&ctx, &name)).await
 }
