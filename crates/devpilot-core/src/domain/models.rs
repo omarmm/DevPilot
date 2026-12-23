@@ -218,6 +218,63 @@ pub fn advice(input: &AdviceInput) -> Vec<String> {
     out
 }
 
+/// How a measured generation speed feels in interactive use. A rule of thumb, not a benchmark:
+/// people read at roughly 5 to 8 tokens per second, so below that streaming feels slow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Rating {
+    /// `fast`, `comfortable`, `usable`, `slow` or `verySlow`.
+    pub level: &'static str,
+    pub label: &'static str,
+    pub detail: &'static str,
+}
+
+pub fn speed_rating(tokens_per_second: f64) -> Rating {
+    match tokens_per_second {
+        t if t >= 40.0 => Rating {
+            level: "fast",
+            label: "Fast",
+            detail: "Answers stream much faster than you can read.",
+        },
+        t if t >= 20.0 => Rating {
+            level: "comfortable",
+            label: "Comfortable",
+            detail: "Good for chat and coding help.",
+        },
+        t if t >= 8.0 => Rating {
+            level: "usable",
+            label: "Usable",
+            detail: "Works, but long answers take a while.",
+        },
+        t if t >= 3.0 => Rating {
+            level: "slow",
+            label: "Slow",
+            detail: "About reading speed or below. Fine for short tasks only.",
+        },
+        _ => Rating {
+            level: "verySlow",
+            label: "Very slow",
+            detail: "Too slow for interactive use. Try a smaller model or quantization.",
+        },
+    }
+}
+
+/// Compare what the memory estimate promised with what was measured. Returns plain-language notes.
+pub fn measured_vs_estimate(estimate: FitLevel, gpu_percent: Option<u8>) -> Vec<String> {
+    let Some(p) = gpu_percent else {
+        return Vec::new();
+    };
+    match estimate {
+        FitLevel::Gpu if p < 90 => vec![format!(
+            "The estimate said this fits in GPU memory, but only {p}% is loaded there. Another program may be using VRAM, or the context cache is large (see Performance)."
+        )],
+        FitLevel::Partial | FitLevel::Cpu if p >= 100 => {
+            vec!["Better than estimated: the whole model is on the GPU.".to_string()]
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Catalogue entries that are not installed, with fit; the largest model that fits fully
 /// in the GPU (or in RAM when there is no GPU) is marked best in each use case.
 pub fn suggestions(hw: &Hardware, installed: &[String]) -> Vec<Suggestion> {
@@ -377,5 +434,20 @@ mod tests {
                 .any(|l| l.contains("Lower the default context")),
             "{tight:?}"
         );
+    }
+
+    #[test]
+    fn speed_ratings_and_estimate_comparison() {
+        assert_eq!(speed_rating(55.0).level, "fast");
+        assert_eq!(speed_rating(24.5).level, "comfortable");
+        assert_eq!(speed_rating(9.0).level, "usable");
+        assert_eq!(speed_rating(4.0).level, "slow");
+        assert_eq!(speed_rating(1.2).level, "verySlow");
+        assert!(measured_vs_estimate(FitLevel::Gpu, Some(60))[0].contains("only 60%"));
+        assert!(measured_vs_estimate(FitLevel::Gpu, Some(100)).is_empty());
+        assert!(
+            measured_vs_estimate(FitLevel::Partial, Some(100))[0].contains("Better than estimated")
+        );
+        assert!(measured_vs_estimate(FitLevel::Gpu, None).is_empty());
     }
 }

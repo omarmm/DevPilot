@@ -190,6 +190,7 @@ export interface InstalledModel {
   loaded: boolean;
   fit: ModelFit;
   advice: string[];
+  lastTest: LastModelTest | null;
 }
 
 export interface ModelSuggestion {
@@ -221,6 +222,15 @@ export interface ModelTestResult {
   promptTokens: number | null;
   outputTokens: number | null;
   gpuPercent: number | null;
+  rating: { level: "fast" | "comfortable" | "usable" | "slow" | "verySlow"; label: string; detail: string } | null;
+  notes: string[];
+}
+
+export interface LastModelTest {
+  tokensPerSecond: number;
+  ratingLevel: string;
+  ratingLabel: string;
+  atUnix: number;
 }
 
 export interface PackModel {

@@ -215,6 +215,8 @@ export function Models() {
       {testResult && (
         <Callout tone={testResult.passed ? "ok" : "attention"} title={`${testResult.model}: ${testResult.verdict}`}>
           {testResult.reply && <pre className="command-preview selectable">{testResult.reply}</pre>}
+          {testResult.rating && <p className="row-sub"><strong>{testResult.rating.label}.</strong> {testResult.rating.detail} Rule of thumb from the measured speed, not a quality score.</p>}
+          {testResult.notes.map((n) => <p key={n} className="row-sub">{n}</p>)}
           <p className="row-sub">
             {[
               testResult.tokensPerSecond !== null ? `${testResult.tokensPerSecond} tokens/s` : null,
@@ -284,6 +286,7 @@ export function Models() {
                       {m.advice.map((tip) => (
                         <p key={tip} className="row-sub">Tip: {tip}</p>
                       ))}
+                      {m.lastTest && <p className="row-sub">Last test on this computer: {m.lastTest.tokensPerSecond} tokens/s ({m.lastTest.ratingLabel}), {new Date(m.lastTest.atUnix * 1000).toLocaleDateString()}.</p>}
                       {m.loaded && <p className="row-sub">Loaded now{m.loadedGpuPercent !== null ? `, ${m.loadedGpuPercent}% in GPU memory` : ""}.</p>}
                       <div className="action-row">
                         <Button size="sm" variant="primary" disabled={busy || testBusy} aria-label={`Try ${m.name}`} onClick={() => tryModel(m.name)}>Try it</Button>

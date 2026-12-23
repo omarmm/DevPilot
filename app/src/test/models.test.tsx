@@ -145,11 +145,13 @@ describe("Try a model", () => {
     render(<Models />);
     await user.click(await screen.findByRole("button", { name: /^qwen3:8b/ }));
     expect(screen.queryByRole("button", { name: /Test vision/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Last test on this computer: 31.2 tokens\/s \(Comfortable\)/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Try qwen3:8b" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Run" }));
     expect(await screen.findByText(/qwen3:8b: The model answered/)).toBeInTheDocument();
     expect(screen.getByText(/24.5 tokens\/s/)).toBeInTheDocument();
+    expect(screen.getByText("Comfortable.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Test tool calling qwen3:8b" }));
     expect(await screen.findByText(/Tool calling works/)).toBeInTheDocument();
     expect(calls.filter((c) => c.startsWith("models_test"))).toHaveLength(2);

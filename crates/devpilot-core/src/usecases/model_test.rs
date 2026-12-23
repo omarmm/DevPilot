@@ -6,8 +6,10 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::Ctx;
+use super::{Ctx, models::models_dir};
+use crate::adapters::hardware;
 use crate::adapters::local_http;
+use crate::domain::models::{self, Rating};
 use crate::error::{CoreError, CoreResult};
 use crate::tasks::TaskId;
 
@@ -49,6 +51,44 @@ pub struct TestResult {
     pub prompt_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub gpu_percent: Option<u8>,
+    /// How the measured speed feels; absent when too few tokens were produced to tell.
+    pub rating: Option<Rating>,
+    /// Differences between the memory estimate and what was measured.
+    pub notes: Vec<String>,
+}
+
+/// The latest chat test of a model, kept so models can be compared on this computer.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LastTest {
+    pub tokens_per_second: f64,
+    pub rating_level: String,
+    pub rating_label: String,
+    pub at_unix: u64,
+}
+
+const LAST_FILE: &str = ".config/devpilot/model-tests.json";
+
+pub(crate) fn load_last(
+    paths: &crate::paths::AppPaths,
+) -> std::collections::BTreeMap<String, LastTest> {
+    std::fs::read_to_string(paths.home().join(LAST_FILE))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+fn save_last(paths: &crate::paths::AppPaths, model: &str, entry: LastTest) {
+    let mut all = load_last(paths);
+    all.insert(model.to_string(), entry);
+    let file = paths.home().join(LAST_FILE);
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    // Best effort: losing a remembered speed is harmless.
+    if let Ok(text) = serde_json::to_string_pretty(&all) {
+        let _ = std::fs::write(file, text);
+    }
 }
 
 fn capabilities(port: u16, name: &str) -> CoreResult<Vec<String>> {
@@ -135,6 +175,7 @@ pub(crate) fn run_on(
         _ => {}
     }
     let (name, prompt) = (name.to_string(), prompt.to_string());
+    let (runner, paths, dir) = (ctx.runner.clone(), ctx.paths.clone(), models_dir(ctx));
     ctx.tasks.spawn(format!("Test {name}"), "model-test", Some("model-test".into()), move |task| {
         task.progress(None, "Loading the model and waiting for an answer. This can take a few minutes on a CPU.");
         let body = request_for(kind, &name, &prompt, &caps);
@@ -172,7 +213,22 @@ pub(crate) fn run_on(
                     (size > 0).then(|| ((vram * 100) / size).min(100) as u8)
                 })
             });
+        let size_mb = local_http::get(port, "/api/tags", Duration::from_secs(3))
+            .and_then(|(s, b)| (s == 200).then(|| serde_json::from_str::<Value>(&b).ok()).flatten())
+            .and_then(|t| t["models"].as_array()?.iter().find(|m| m["name"].as_str() == Some(name.as_str()))?["size"].as_u64())
+            .map(|bytes| bytes / (1024 * 1024));
+        let notes = size_mb
+            .map(|mb| models::measured_vs_estimate(models::fit(mb, &hardware::detect(runner.as_ref(), &dir)).level, gpu_percent))
+            .unwrap_or_default();
+        // Fewer than 10 generated tokens is too short to judge speed.
+        let rating = tokens_per_second.filter(|_| reply["eval_count"].as_u64().unwrap_or(0) >= 10).map(models::speed_rating);
+        if let (Kind::Chat, Some(r), Some(tps)) = (kind, &rating, tokens_per_second) {
+            let at_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            save_last(&paths, &name, LastTest { tokens_per_second: tps, rating_level: r.level.into(), rating_label: r.label.into(), at_unix });
+        }
         let result = TestResult {
+            rating,
+            notes,
             kind: match kind { Kind::Chat => "chat", Kind::Tools => "tools", Kind::Vision => "vision" },
             model: name.clone(),
             passed,
@@ -276,11 +332,16 @@ mod tests {
         assert_eq!(chat["tokensPerSecond"], 20.0);
         assert_eq!(chat["loadSeconds"], 1.5);
         assert_eq!(chat["gpuPercent"], 75);
+        assert_eq!(chat["rating"]["level"], "comfortable");
+        assert!(load_last(&c.paths)["m:1b"].tokens_per_second > 19.0);
+        let tools_before = load_last(&c.paths).len();
         let tools = outcome(&c, run_on(&c, port, "m:1b", "tools", "").unwrap());
         assert_eq!(tools["passed"], true);
         assert!(tools["reply"].as_str().unwrap().contains("Cairo"));
         let vision = outcome(&c, run_on(&c, port, "m:1b", "vision", "").unwrap());
         assert_eq!(vision["passed"], true);
+        // Only chat tests are remembered.
+        assert_eq!(load_last(&c.paths).len(), tools_before);
     }
 
     #[test]

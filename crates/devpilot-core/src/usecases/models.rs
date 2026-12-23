@@ -37,6 +37,8 @@ pub struct InstalledModel {
     pub fit: Fit,
     /// Settings that could move more of this model onto the GPU. Empty when none apply.
     pub advice: Vec<String>,
+    /// The latest chat test of this model on this computer.
+    pub last_test: Option<super::model_test::LastTest>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -140,6 +142,7 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
         });
     };
     let tuning = model_tuning::state(ctx);
+    let last_tests = super::model_test::load_last(&ctx.paths);
     let version =
         json_get(port, "/api/version").and_then(|v| v["version"].as_str().map(String::from));
     let running = json_get(port, "/api/ps");
@@ -198,6 +201,7 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
                 Vec::new()
             };
             Some(InstalledModel {
+                last_test: last_tests.get(&name).cloned(),
                 advice,
                 fit,
                 size_mb,
