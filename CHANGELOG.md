@@ -4,6 +4,7 @@ All notable DevPilot preview releases are documented here.
 
 ## Unreleased
 
+- Fixed: a model that ran out of memory while loading was reported as "Ollama did not answer in time." DevPilot now tells a real timeout from Ollama stopping, and names memory as the probable cause when free memory was too low. Models that this computer could run, but not with the memory free right now, are marked "Not enough free memory", and testing them asks first.
 - Fixed: Stacks said PostgreSQL was installed when only the `psql` client was present, while Databases (correctly) said the server was not installed. Stacks now looks for the server package only. MySQL and Redis were already checked by their server programs.
 - Model tests now judge the result on this computer. The measured speed gets a plain rating (Fast, Comfortable, Usable, Slow, Very slow; a rule of thumb, not a quality score), DevPilot compares what was measured with the memory estimate (for example "estimated to fit in GPU memory, but only 60% is loaded there"), and each model remembers its latest chat test so models can be compared on the same machine.
 - Local Models can try a model after you download it. "Try it" sends your prompt and shows the answer with tokens per second, load time and how much sits in GPU memory. "Test tools" checks that a tool-calling model really calls a tool, and "Test vision" checks that a vision model reads a small red test image. Everything stays on 127.0.0.1 and nothing is saved.

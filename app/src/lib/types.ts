@@ -170,7 +170,7 @@ export interface BundlePreview {
 }
 
 export interface ModelFit {
-  level: "gpu" | "partial" | "cpu" | "tooLarge";
+  level: "gpu" | "partial" | "cpu" | "lowMemory" | "tooLarge";
   label: string;
   detail: string;
   needsMb: number;
@@ -207,6 +207,7 @@ export interface Hardware {
   gpus: { name: string; vendor: string; vramTotalMb: number; vramFreeMb: number | null }[];
   ramTotalMb: number;
   ramAvailableMb: number;
+  swapFreeMb: number;
   cpuThreads: number;
   diskFreeMb: number | null;
 }

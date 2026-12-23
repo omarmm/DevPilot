@@ -22,6 +22,7 @@ pub struct Hardware {
     pub gpus: Vec<Gpu>,
     pub ram_total_mb: u64,
     pub ram_available_mb: u64,
+    pub swap_free_mb: u64,
     pub cpu_threads: usize,
     pub disk_free_mb: Option<u64>,
 }
@@ -38,7 +39,8 @@ impl Hardware {
     }
 }
 
-pub fn parse_meminfo(text: &str) -> (u64, u64) {
+/// Total RAM, available RAM and free swap in MiB.
+pub fn parse_meminfo(text: &str) -> (u64, u64, u64) {
     let kb = |key: &str| {
         text.lines()
             .find_map(|l| l.strip_prefix(key))
@@ -51,7 +53,11 @@ pub fn parse_meminfo(text: &str) -> (u64, u64) {
             })
             .unwrap_or(0)
     };
-    (kb("MemTotal") / 1024, kb("MemAvailable") / 1024)
+    (
+        kb("MemTotal") / 1024,
+        kb("MemAvailable") / 1024,
+        kb("SwapFree") / 1024,
+    )
 }
 
 pub fn parse_nvidia_smi(text: &str) -> Vec<Gpu> {
@@ -140,7 +146,7 @@ pub fn disk_free_mb(runner: &dyn Runner, dir: &Path) -> Option<u64> {
 }
 
 pub fn detect(runner: &dyn Runner, models_dir: &Path) -> Hardware {
-    let (ram_total_mb, ram_available_mb) = fs::read_to_string("/proc/meminfo")
+    let (ram_total_mb, ram_available_mb, swap_free_mb) = fs::read_to_string("/proc/meminfo")
         .map(|t| parse_meminfo(&t))
         .unwrap_or_default();
     let mut gpus = Vec::new();
@@ -161,6 +167,7 @@ pub fn detect(runner: &dyn Runner, models_dir: &Path) -> Hardware {
         gpus,
         ram_total_mb,
         ram_available_mb,
+        swap_free_mb,
         cpu_threads: std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(1),
@@ -176,9 +183,9 @@ mod tests {
     fn parses_meminfo_and_nvidia_smi() {
         assert_eq!(
             parse_meminfo(
-                "MemTotal:       16384000 kB\nMemFree: 1 kB\nMemAvailable:    8192000 kB\n"
+                "MemTotal:       16384000 kB\nMemFree: 1 kB\nMemAvailable:    8192000 kB\nSwapTotal: 4096000 kB\nSwapFree:   1024000 kB\n"
             ),
-            (16000, 8000)
+            (16000, 8000, 1000)
         );
         let gpus = parse_nvidia_smi("NVIDIA GeForce RTX 4060, 8188, 7001\nbad line\n");
         assert_eq!(gpus.len(), 1);

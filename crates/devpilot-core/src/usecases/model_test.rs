@@ -6,11 +6,14 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Ctx, models::models_dir};
+use super::{
+    Ctx,
+    models::{hardware_for_loading, models_dir},
+};
 use crate::adapters::hardware;
-use crate::adapters::local_http;
-use crate::domain::models::{self, Rating};
-use crate::error::{CoreError, CoreResult};
+use crate::adapters::local_http::{self, Failure};
+use crate::domain::models::{self, Fit, FitLevel, Rating};
+use crate::error::{CoreError, CoreResult, ErrorCode};
 use crate::tasks::TaskId;
 
 const PORT: u16 = 11434;
@@ -113,6 +116,65 @@ fn capabilities(port: u16, name: &str) -> CoreResult<Vec<String>> {
         .collect())
 }
 
+/// A generous limit: loading a large model on a CPU takes minutes.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(600);
+
+fn get_json(port: u16, path: &str) -> Option<Value> {
+    let (status, body) = local_http::get(port, path, Duration::from_secs(3))?;
+    (status == 200)
+        .then(|| serde_json::from_str(&body).ok())
+        .flatten()
+}
+
+fn out_of_memory(fit: Option<&Fit>) -> CoreError {
+    let advice = "Close other programs and try again, or use a smaller model.".to_string();
+    CoreError::new(
+        ErrorCode::ExternalTool,
+        "Ollama stopped while loading this model, probably because memory ran out.",
+    )
+    .with_hint(match fit {
+        Some(f) if f.level == FitLevel::LowMemory => {
+            format!("{} Or use a smaller model.", f.detail)
+        }
+        _ => advice,
+    })
+}
+
+/// Turn "no answer" into its likely cause. `fit` is the estimate made just before the request.
+fn no_answer(failure: Failure, fit: Option<&Fit>) -> CoreError {
+    match failure {
+        Failure::Unreachable => CoreError::not_found("Ollama is not running."),
+        Failure::TimedOut => CoreError::new(
+            ErrorCode::Timeout,
+            format!(
+                "Ollama did not answer within {} minutes.",
+                ANSWER_TIMEOUT.as_secs() / 60
+            ),
+        ),
+        Failure::Closed
+            if fit.is_some_and(|f| matches!(f.level, FitLevel::LowMemory | FitLevel::TooLarge)) =>
+        {
+            out_of_memory(fit)
+        }
+        Failure::Closed => CoreError::new(
+            ErrorCode::ExternalTool,
+            "Ollama stopped before the model answered. It may have crashed or run out of memory.",
+        )
+        .with_hint("See why with: journalctl -u ollama -n 50"),
+    }
+}
+
+/// An error Ollama reported itself. Its runner being killed almost always means memory.
+fn refused(why: &str, fit: Option<&Fit>) -> CoreError {
+    let lower = why.to_lowercase();
+    if lower.contains("signal: killed") || lower.contains("out of memory") {
+        let mut err = out_of_memory(fit);
+        err.detail = Some(why.to_string());
+        return err;
+    }
+    CoreError::new(ErrorCode::ExternalTool, why.to_string())
+}
+
 fn request_for(kind: Kind, name: &str, prompt: &str, caps: &[String]) -> Value {
     let mut body = match kind {
         Kind::Chat => json!({ "messages": [{ "role": "user", "content": prompt }] }),
@@ -179,12 +241,19 @@ pub(crate) fn run_on(
     ctx.tasks.spawn(format!("Test {name}"), "model-test", Some("model-test".into()), move |task| {
         task.progress(None, "Loading the model and waiting for an answer. This can take a few minutes on a CPU.");
         let body = request_for(kind, &name, &prompt, &caps);
-        let (status, text) = local_http::post_json(port, "/api/chat", &body.to_string(), Duration::from_secs(600))
-            .ok_or_else(|| CoreError::new(crate::error::ErrorCode::Timeout, "Ollama did not answer in time."))?;
+        // Estimated before loading: afterwards the model itself has used the free memory.
+        let fit = get_json(port, "/api/tags")
+            .and_then(|t| t["models"].as_array()?.iter().find(|m| m["name"].as_str() == Some(name.as_str()))?["size"].as_u64())
+            .map(|bytes| {
+                let hw = hardware::detect(runner.as_ref(), &dir);
+                models::fit(bytes / (1024 * 1024), &hardware_for_loading(&hw, get_json(port, "/api/ps").as_ref()))
+            });
+        let (status, text) = local_http::try_post_json(port, "/api/chat", &body.to_string(), ANSWER_TIMEOUT)
+            .map_err(|failure| no_answer(failure, fit.as_ref()))?;
         let reply: Value = serde_json::from_str(&text).map_err(|_| CoreError::invalid("Ollama sent an unreadable answer."))?;
         if status != 200 {
             let why = reply["error"].as_str().unwrap_or("Ollama refused the request.");
-            return Err(CoreError::new(crate::error::ErrorCode::ExternalTool, why.to_string()));
+            return Err(refused(why, fit.as_ref()));
         }
         let message = &reply["message"];
         let content = message["content"].as_str().unwrap_or_default().trim().to_string();
@@ -205,20 +274,15 @@ pub(crate) fn run_on(
                 (saw, if saw { "Vision works: the model saw the red image.".to_string() } else { "The model did not say red. Its image reading may be unreliable.".to_string() }, content)
             }
         };
-        let gpu_percent = local_http::get(port, "/api/ps", Duration::from_secs(3))
-            .and_then(|(s, b)| (s == 200).then(|| serde_json::from_str::<Value>(&b).ok()).flatten())
+        let gpu_percent = get_json(port, "/api/ps")
             .and_then(|ps| {
                 ps["models"].as_array()?.iter().find(|m| m["name"].as_str() == Some(name.as_str())).and_then(|m| {
                     let (size, vram) = (m["size"].as_u64()?, m["size_vram"].as_u64()?);
                     (size > 0).then(|| ((vram * 100) / size).min(100) as u8)
                 })
             });
-        let size_mb = local_http::get(port, "/api/tags", Duration::from_secs(3))
-            .and_then(|(s, b)| (s == 200).then(|| serde_json::from_str::<Value>(&b).ok()).flatten())
-            .and_then(|t| t["models"].as_array()?.iter().find(|m| m["name"].as_str() == Some(name.as_str()))?["size"].as_u64())
-            .map(|bytes| bytes / (1024 * 1024));
-        let notes = size_mb
-            .map(|mb| models::measured_vs_estimate(models::fit(mb, &hardware::detect(runner.as_ref(), &dir)).level, gpu_percent))
+        let notes = fit
+            .map(|f| models::measured_vs_estimate(f.level, gpu_percent))
             .unwrap_or_default();
         // Fewer than 10 generated tokens is too short to judge speed.
         let rating = tokens_per_second.filter(|_| reply["eval_count"].as_u64().unwrap_or(0) >= 10).map(models::speed_rating);
@@ -275,7 +339,13 @@ mod tests {
                     }
                 }
                 let stats = r#""load_duration":1500000000,"prompt_eval_count":20,"eval_count":40,"eval_duration":2000000000"#;
-                let body = if req.starts_with("POST /api/show") && req.contains("tiny") {
+                // Like Ollama when the kernel kills it: the connection just ends.
+                if req.starts_with("POST /api/chat") && req.contains("crash:") {
+                    continue;
+                }
+                let body = if req.starts_with("GET /api/tags") {
+                    r#"{"models":[{"name":"crash:huge","size":900000000000000}]}"#.to_string()
+                } else if req.starts_with("POST /api/show") && req.contains("tiny") {
                     r#"{"capabilities":["completion"]}"#.to_string()
                 } else if req.starts_with("POST /api/show") {
                     r#"{"capabilities":["completion","tools","vision","thinking"]}"#.to_string()
@@ -342,6 +412,55 @@ mod tests {
         assert_eq!(vision["passed"], true);
         // Only chat tests are remembered.
         assert_eq!(load_last(&c.paths).len(), tools_before);
+    }
+
+    #[test]
+    fn a_dropped_connection_is_not_reported_as_a_timeout() {
+        let port = serve();
+        let (c, _h) = ctx();
+        let failed = |name: &str| {
+            let done = c
+                .tasks
+                .wait(run_on(&c, port, name, "chat", "hi").unwrap())
+                .unwrap();
+            assert_eq!(done.status, TaskStatus::Failed);
+            done.error.unwrap()
+        };
+        let huge = failed("crash:huge");
+        assert_eq!(huge.code, ErrorCode::ExternalTool);
+        assert!(huge.message.contains("probably because memory ran out"));
+        // Unknown size: say what happened without claiming a cause.
+        let unknown = failed("crash:unlisted");
+        assert_eq!(unknown.code, ErrorCode::ExternalTool);
+        assert!(unknown.message.contains("may have crashed"));
+        assert!(unknown.hint.unwrap().contains("journalctl -u ollama"));
+    }
+
+    #[test]
+    fn each_failure_names_its_likely_cause() {
+        let fit = |level| Fit {
+            level,
+            label: "",
+            detail: "Needs about 5.8 GB, but only 3.3 GB is free.".into(),
+            needs_mb: 5900,
+        };
+        let low = no_answer(Failure::Closed, Some(&fit(FitLevel::LowMemory)));
+        assert!(low.message.contains("memory ran out"));
+        assert!(low.hint.unwrap().contains("only 3.3 GB is free"));
+        let fine = no_answer(Failure::Closed, Some(&fit(FitLevel::Cpu)));
+        assert!(!fine.message.contains("probably"));
+        let slow = no_answer(Failure::TimedOut, Some(&fit(FitLevel::LowMemory)));
+        assert_eq!(slow.code, ErrorCode::Timeout);
+        assert!(slow.message.contains("10 minutes"));
+        assert_eq!(
+            no_answer(Failure::Unreachable, None).message,
+            "Ollama is not running."
+        );
+        // Ollama survived but its runner was killed.
+        let killed = refused("llama runner process has terminated: signal: killed", None);
+        assert!(killed.message.contains("memory ran out"));
+        assert!(killed.detail.unwrap().contains("signal: killed"));
+        assert_eq!(refused("model is broken", None).message, "model is broken");
     }
 
     #[test]

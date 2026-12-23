@@ -157,3 +157,54 @@ describe("Try a model", () => {
     expect(calls.filter((c) => c.startsWith("models_test"))).toHaveLength(2);
   });
 });
+
+describe("Not enough free memory", () => {
+  const LOW = { level: "lowMemory", label: "Not enough free memory", detail: "Needs about 5.8 GB of system memory, but only 3.3 GB of system memory is free right now. Close other programs first.", needsMb: 5900 };
+
+  /** Backend whose qwen3:8b reports low memory from the given snapshot read onwards. */
+  function lowFrom(read: number) {
+    const calls: string[] = [];
+    let reads = 0;
+    const base = createMockBackend({ latency: 0 });
+    setBackend({ ...base, invoke: async <T,>(command: string, args?: Record<string, unknown>) => {
+      calls.push(command);
+      const out = await base.invoke<T>(command, args);
+      if (command !== "models_snapshot" || ++reads < read) return out;
+      const snap = out as { models: { name: string }[] };
+      return { ...snap, models: snap.models.map((m) => (m.name === "qwen3:8b" ? { ...m, fit: LOW } : m)) } as T;
+    } });
+    return calls;
+  }
+
+  it("shows a badge and asks before loading the model", async () => {
+    const calls = lowFrom(1);
+    const user = userEvent.setup();
+    render(<Models />);
+    const row = await screen.findByRole("button", { name: /^qwen3:8b/ });
+    expect(within(row).getByText("Not enough free memory")).toBeInTheDocument();
+    await user.click(row);
+    await user.click(screen.getByRole("button", { name: "Try qwen3:8b" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/only 3.3 GB of system memory is free/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Run" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(calls).not.toContain("models_test");
+
+    // Tool checks normally start at once; they ask first here too.
+    await user.click(screen.getByRole("button", { name: "Test tool calling qwen3:8b" }));
+    const confirm = await screen.findByRole("dialog");
+    expect(calls).not.toContain("models_test");
+    await user.click(within(confirm).getByRole("button", { name: "Run anyway" }));
+    await waitFor(() => expect(calls).toContain("models_test"));
+  });
+
+  it("notices memory that ran low after the page was loaded", async () => {
+    lowFrom(2);
+    const user = userEvent.setup();
+    render(<Models />);
+    await user.click(await screen.findByRole("button", { name: /^qwen3:8b/ }));
+    expect(screen.queryByText("Not enough free memory")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try qwen3:8b" }));
+    expect(within(await screen.findByRole("dialog")).getByRole("button", { name: "Run anyway" })).toBeInTheDocument();
+  });
+});
