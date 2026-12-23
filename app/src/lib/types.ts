@@ -210,6 +210,19 @@ export interface Hardware {
   diskFreeMb: number | null;
 }
 
+export interface ModelTestResult {
+  kind: "chat" | "tools" | "vision";
+  model: string;
+  passed: boolean;
+  verdict: string;
+  reply: string;
+  tokensPerSecond: number | null;
+  loadSeconds: number | null;
+  promptTokens: number | null;
+  outputTokens: number | null;
+  gpuPercent: number | null;
+}
+
 export interface PackModel {
   name: string;
   sizeMb: number;

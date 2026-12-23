@@ -137,3 +137,21 @@ describe("Install Ollama", () => {
     await waitFor(() => expect(calls).toContain("models_install_ollama"));
   });
 });
+
+describe("Try a model", () => {
+  it("runs a chat test and a tool check and shows the verdict and speed", async () => {
+    const calls = recording();
+    const user = userEvent.setup();
+    render(<Models />);
+    await user.click(await screen.findByRole("button", { name: /^qwen3:8b/ }));
+    expect(screen.queryByRole("button", { name: /Test vision/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try qwen3:8b" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Run" }));
+    expect(await screen.findByText(/qwen3:8b: The model answered/)).toBeInTheDocument();
+    expect(screen.getByText(/24.5 tokens\/s/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Test tool calling qwen3:8b" }));
+    expect(await screen.findByText(/Tool calling works/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.startsWith("models_test"))).toHaveLength(2);
+  });
+});

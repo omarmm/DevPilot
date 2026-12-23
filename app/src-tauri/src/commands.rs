@@ -413,6 +413,19 @@ pub async fn models_install_ollama(state: State<'_, AppState>) -> CoreResult<()>
 }
 
 #[tauri::command]
+pub async fn models_test(
+    state: State<'_, AppState>,
+    name: String,
+    kind: String,
+    prompt: String,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::model_test::run(&ctx, &name, &kind, &prompt)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn models_pull(state: State<'_, AppState>, name: String) -> CoreResult<TaskId> {
     blocking(&state, move |ctx| usecases::models::pull(&ctx, &name)).await
 }

@@ -211,12 +211,12 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
   const emit = (update: TaskUpdate) => listeners.get(TASK_EVENT)?.forEach((handler) => handler(structuredClone(update)));
 
   /** A task that reports running, applies `done`, then reports success. */
-  const startTask = (title: string, kind: string, done?: () => void) => {
+  const startTask = (title: string, kind: string, done?: () => void, result: unknown = null) => {
     const task = { id: nextTaskId++, title, kind, resource: kind, status: "running" as const, progress: null, message: title, startedMs: Date.now(), finishedMs: null, error: null, result: null };
     emit({ task, lines: [] });
     setTimeout(() => {
       done?.();
-      emit({ task: { ...task, status: "succeeded", progress: 1, finishedMs: Date.now() }, lines: [] });
+      emit({ task: { ...task, status: "succeeded", progress: 1, finishedMs: Date.now(), result }, lines: [] });
     }, latency);
     return task.id;
   };
@@ -236,7 +236,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
   };
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
-    app_info: () => ({ version: "0.6.0-alpha.10", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
+    app_info: () => ({ version: "0.6.0-alpha.11", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
     ui_prefs_get: () => ({}),
     ui_prefs_set: () => null,
     overview_snapshot: () => overview,
@@ -295,6 +295,19 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
       modelsDir: `${HOME}/.ollama/models`,
     }),
     models_install_ollama: () => null,
+    models_test: ({ name, kind }) =>
+      startTask(`Test ${String(name)}`, "model-test", undefined, {
+        kind,
+        model: name,
+        passed: true,
+        verdict: kind === "tools" ? "Tool calling works: the model called get_weather." : kind === "vision" ? "Vision works: the model saw the red image." : "The model answered.",
+        reply: kind === "tools" ? 'get_weather {"city":"Cairo"}' : kind === "vision" ? "Red" : "lambda s: s[::-1]",
+        tokensPerSecond: 24.5,
+        loadSeconds: 2.1,
+        promptTokens: 20,
+        outputTokens: 40,
+        gpuPercent: 100,
+      }),
     models_pull: () => startTask("Download model", "models"),
     models_remove: () => startTask("Remove model", "models"),
     models_tuning_apply: () => startTask("Apply Ollama performance settings", "models"),

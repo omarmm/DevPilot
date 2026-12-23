@@ -103,6 +103,7 @@ pub fn run() {
             commands::migration_inspect,
             commands::models_snapshot,
             commands::models_pull,
+            commands::models_test,
             commands::models_install_ollama,
             commands::models_remove,
             commands::models_tuning_apply,

@@ -151,6 +151,7 @@ export const api = {
   exportBundle: (destination: string, includeWorkspaces: boolean) => call<number>("migration_export", { destination, includeWorkspaces }),
   inspectBundle: (path: string) => call<BundlePreview>("migration_inspect", { path }),
   models: () => call<ModelsSnapshot>("models_snapshot"),
+  testModel: (name: string, kind: "chat" | "tools" | "vision", prompt: string) => call<number>("models_test", { name, kind, prompt }),
   installOllama: () => call<void>("models_install_ollama"),
   pullModel: (name: string) => call<number>("models_pull", { name }),
   removeModel: (name: string) => call<number>("models_remove", { name }),
