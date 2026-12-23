@@ -26,7 +26,7 @@ DevPilot is a desktop app for setting up and managing a Linux developer workstat
 
 *Review what a workstation bundle would change before importing it. Recorded on Linux Mint, demo data.*
 
-> **Status: alpha (`0.6.0-alpha.13`).** The new desktop app (Tauri, Rust and React) lives on the `feat/platform-transformation` branch. Features marked *Ported* have automated tests; *Verified* means checked by hand on a real desktop (see [the device checklist](docs/PHASE_3_DEVICE_CHECKLIST.md)). The original Python/Tkinter app is still in this repository and keeps working.
+> **Status: alpha (`0.6.0-alpha.14`).** The new desktop app (Tauri, Rust and React) lives on the `feat/platform-transformation` branch. Features marked *Ported* have automated tests; *Verified* means checked by hand on a real desktop (see [the device checklist](docs/PHASE_3_DEVICE_CHECKLIST.md)). The original Python/Tkinter app is still in this repository and keeps working.
 
 ## What it does
 
