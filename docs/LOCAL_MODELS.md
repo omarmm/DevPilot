@@ -5,9 +5,12 @@ The Local Models page reads Ollama through its loopback API (127.0.0.1:11434): `
 ## Fit estimate
 Needs = model size x 1.15 + 512 MB (weights plus KV cache and runtime overhead).
 - Fits in GPU: free-or-total VRAM covers the need.
-- Partly on CPU: VRAM plus 80% of available RAM covers it; it runs, but slower.
+- Partly on CPU: VRAM plus 80% of RAM covers it; it runs, but slower.
 - CPU only: no GPU, and 80% of RAM covers it.
+- Not enough free memory: the machine could run it, but the model size plus 512 MB is more than the VRAM, available RAM and free swap at this moment. Memory held by models Ollama has loaded counts as available, because Ollama unloads them when it needs the space. DevPilot asks before it runs a test on such a model.
 - Too large: not suggested.
+
+If Ollama goes away while a test is running, DevPilot says that it stopped, and names memory as the probable cause only when the estimate made just before the test was short of memory. Otherwise it points to `journalctl -u ollama`.
 
 Hardware comes from `/proc/meminfo`, `nvidia-smi` and AMD sysfs (`/sys/class/drm`). Intel and Apple GPUs are not detected. These are estimates: context length, concurrent apps and quantization change real usage.
 

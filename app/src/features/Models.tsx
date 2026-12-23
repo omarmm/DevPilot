@@ -5,9 +5,9 @@ import { Button, Callout, Card, ErrorState, ExpandList, ExpandRow, PageHeader, R
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import { useTasks } from "../lib/tasks";
-import type { Hardware, Health, ModelFit, ModelTestResult, Tuning } from "../lib/types";
+import type { Hardware, Health, InstalledModel, ModelFit, ModelTestResult, Tuning } from "../lib/types";
 
-const FIT_HEALTH: Record<ModelFit["level"], Health> = { gpu: "ok", partial: "attention", cpu: "attention", tooLarge: "error" };
+const FIT_HEALTH: Record<ModelFit["level"], Health> = { gpu: "ok", partial: "attention", cpu: "attention", lowMemory: "attention", tooLarge: "error" };
 const CAP_LABEL: Record<string, string> = { completion: "Chat", tools: "Tools", vision: "Vision", thinking: "Reasoning", embedding: "Embeddings", insert: "Code insert" };
 const FILTERS = [
   { id: "all", label: "All" },
@@ -92,15 +92,39 @@ export function Models() {
       onSubmit: () => void api.installOllama().catch((e: unknown) => form.open({ title: "Could not start the installer", description: e instanceof Error ? e.message : String(e), submitLabel: "OK", onSubmit: () => {} })),
     });
   const runTest = (name: string, kind: "chat" | "tools" | "vision", prompt: string) => void tasks.start(() => api.testModel(name, kind, prompt)).then(setTestId);
-  const tryModel = (name: string) =>
+  // Free memory changes by the minute, so it is read again on click instead of trusting the list.
+  const memoryWarning = async (m: InstalledModel) => {
+    const now = await api.models().catch(() => null);
+    const fit = now?.models.find((x) => x.name === m.name)?.fit ?? m.fit;
+    if (fit.level !== "lowMemory" && fit.level !== "tooLarge") return null;
+    return (
+      <Callout tone="attention" title={fit.label}>
+        {fit.detail} If memory runs out, Linux may stop Ollama or another open program.
+      </Callout>
+    );
+  };
+  const checkModel = async (m: InstalledModel, kind: "tools" | "vision") => {
+    const warning = await memoryWarning(m);
+    if (!warning) return runTest(m.name, kind, "");
+    form.open({ title: `Test ${m.name}?`, description: warning, submitLabel: "Run anyway", onSubmit: () => runTest(m.name, kind, "") });
+  };
+  const tryModel = async (m: InstalledModel) => {
+    const { name } = m;
+    const warning = await memoryWarning(m);
     form.open({
       title: `Try ${name}`,
-      description: "Sends one prompt to the model on this computer and shows the answer and its speed. Nothing is saved. The first run loads the model, which can take a while.",
+      description: (
+        <>
+          <p>Sends one prompt to the model on this computer and shows the answer and its speed. Nothing is saved. The first run loads the model, which can take a while.</p>
+          {warning}
+        </>
+      ),
       fields: [{ name: "prompt", label: "Prompt", type: "text", initial: "Write a Python function that reverses a string, in one line." }],
       validate: (v) => (String(v.prompt).trim() ? null : "Write a prompt."),
-      submitLabel: "Run",
+      submitLabel: warning ? "Run anyway" : "Run",
       onSubmit: (v) => runTest(name, "chat", String(v.prompt)),
     });
+  };
   const exportModel = async (name: string) => {
     const dest = await api.chooseFolder();
     if (!dest) return;
@@ -289,9 +313,9 @@ export function Models() {
                       {m.lastTest && <p className="row-sub">Last test on this computer: {m.lastTest.tokensPerSecond} tokens/s ({m.lastTest.ratingLabel}), {new Date(m.lastTest.atUnix * 1000).toLocaleDateString()}.</p>}
                       {m.loaded && <p className="row-sub">Loaded now{m.loadedGpuPercent !== null ? `, ${m.loadedGpuPercent}% in GPU memory` : ""}.</p>}
                       <div className="action-row">
-                        <Button size="sm" variant="primary" disabled={busy || testBusy} aria-label={`Try ${m.name}`} onClick={() => tryModel(m.name)}>Try it</Button>
-                        {m.capabilities.includes("tools") && <Button size="sm" disabled={busy || testBusy} aria-label={`Test tool calling ${m.name}`} onClick={() => runTest(m.name, "tools", "")}>Test tools</Button>}
-                        {m.capabilities.includes("vision") && <Button size="sm" disabled={busy || testBusy} aria-label={`Test vision ${m.name}`} onClick={() => runTest(m.name, "vision", "")}>Test vision</Button>}
+                        <Button size="sm" variant="primary" disabled={busy || testBusy} aria-label={`Try ${m.name}`} onClick={() => void tryModel(m)}>Try it</Button>
+                        {m.capabilities.includes("tools") && <Button size="sm" disabled={busy || testBusy} aria-label={`Test tool calling ${m.name}`} onClick={() => void checkModel(m, "tools")}>Test tools</Button>}
+                        {m.capabilities.includes("vision") && <Button size="sm" disabled={busy || testBusy} aria-label={`Test vision ${m.name}`} onClick={() => void checkModel(m, "vision")}>Test vision</Button>}
                         <Button size="sm" disabled={busy} aria-label={`Export ${m.name}`} onClick={() => void exportModel(m.name)}>Export to folder</Button>
                         <Button size="sm" disabled={busy} aria-label={`Remove ${m.name}`} onClick={() => remove(m.name)}>Remove</Button>
                       </div>

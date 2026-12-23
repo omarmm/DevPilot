@@ -90,6 +90,26 @@ pub(crate) fn models_dir(ctx: &Ctx) -> std::path::PathBuf {
     ctx.paths.home().join(".ollama/models")
 }
 
+/// Hardware as Ollama can use it: system memory held by models that are loaded now counts
+/// as available, because Ollama unloads idle models when another one needs the space.
+pub(crate) fn hardware_for_loading(hardware: &Hardware, ps: Option<&Value>) -> Hardware {
+    let held: u64 = ps
+        .and_then(|p| p["models"].as_array())
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let size = m["size"].as_u64().unwrap_or(0);
+            size.saturating_sub(m["size_vram"].as_u64().unwrap_or(0))
+        })
+        .sum();
+    let available = hardware.ram_available_mb + held / (1024 * 1024);
+    Hardware {
+        ram_available_mb: available.min(hardware.ram_total_mb),
+        ..hardware.clone()
+    }
+}
+
 /// Bytes of KV cache per token (f16), from the architecture fields `/api/show` reports.
 fn kv_bytes_per_token(info: &Value) -> Option<u64> {
     let m = info.get("model_info")?;
@@ -146,6 +166,7 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
     let version =
         json_get(port, "/api/version").and_then(|v| v["version"].as_str().map(String::from));
     let running = json_get(port, "/api/ps");
+    let usable = hardware_for_loading(&hardware, running.as_ref());
     let loaded = |name: &str| -> Option<(u64, u64)> {
         running
             .as_ref()?
@@ -181,7 +202,7 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
             let details = &m["details"];
             let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
             let load = loaded(&name);
-            let fit = models::fit(size_mb, &hardware);
+            let fit = models::fit(size_mb, &usable);
             let quantization = text(&details["quantization_level"]);
             let model_context = info.as_ref().and_then(context_length);
             let advice = if fit.level == models::FitLevel::Partial {
@@ -228,7 +249,7 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
         tuning,
         state: "ready",
         version,
-        suggestions: models::suggestions(&hardware, &names),
+        suggestions: models::suggestions(&usable, &names),
         hardware,
         models,
         models_dir: dir.to_string_lossy().into_owned(),
@@ -421,6 +442,37 @@ mod tests {
     }
 
     #[test]
+    fn memory_held_by_loaded_models_counts_as_available() {
+        let hw = Hardware {
+            gpus: vec![],
+            ram_total_mb: 7843,
+            ram_available_mb: 1000,
+            swap_free_mb: 0,
+            cpu_threads: 8,
+            disk_free_mb: None,
+        };
+        let mib = 1024_u64 * 1024;
+        let ps = json!({"models": [{"name": "gemma3:4b", "size": 3000 * mib, "size_vram": 0}]});
+        // Loading gemma3:4b used up the free memory; that must not make it look unusable.
+        assert_eq!(models::fit(3100, &hw).level, models::FitLevel::LowMemory);
+        let usable = hardware_for_loading(&hw, Some(&ps));
+        assert_eq!(usable.ram_available_mb, 4000);
+        assert_eq!(models::fit(3100, &usable).level, models::FitLevel::Cpu);
+        // Parts in GPU memory do not free system memory, and the total is the ceiling.
+        let split = json!({"models": [{"size": 3000 * mib, "size_vram": 2000 * mib}]});
+        assert_eq!(
+            hardware_for_loading(&hw, Some(&split)).ram_available_mb,
+            2000
+        );
+        let huge = json!({"models": [{"size": 90_000 * mib}]});
+        assert_eq!(
+            hardware_for_loading(&hw, Some(&huge)).ram_available_mb,
+            7843
+        );
+        assert_eq!(hardware_for_loading(&hw, None), hw);
+    }
+
+    #[test]
     fn reports_when_ollama_is_missing_or_stopped() {
         let (c, _h, _) = ctx(FakeRunner::new());
         assert_eq!(snapshot_on(&c, 1).unwrap().state, "notInstalled");
@@ -440,6 +492,7 @@ mod tests {
             gpus: vec![],
             ram_total_mb: 8000,
             ram_available_mb: 6000,
+            swap_free_mb: 0,
             cpu_threads: 8,
             disk_free_mb: Some(90000),
         };

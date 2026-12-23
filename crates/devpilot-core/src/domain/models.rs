@@ -37,6 +37,8 @@ pub enum FitLevel {
     Partial,
     /// System memory only: works, much slower.
     Cpu,
+    /// This machine could run it, but not with the memory that is free right now.
+    LowMemory,
     TooLarge,
 }
 
@@ -57,11 +59,15 @@ fn gb(mb: u64) -> String {
     format!("{:.1} GB", mb as f64 / 1024.0)
 }
 
+/// Fit from size and memory. `LowMemory` compares free memory with the weights plus fixed
+/// buffers, not with the more generous `needs_mb`, so a tight but workable load is not flagged.
 pub fn fit(size_mb: u64, hw: &Hardware) -> Fit {
     let need = needs_mb(size_mb);
     let vram = hw.vram_total_mb();
     let free_vram = hw.vram_free_mb();
-    let ram = (hw.ram_available_mb as f64 * 0.8) as u64;
+    // What a load can use at this moment. Free swap counts: a load that spills into it is slow
+    // but survives, while one that exceeds both is killed by the kernel.
+    let free_now = hw.ram_available_mb + hw.swap_free_mb;
     let ram_total = (hw.ram_total_mb as f64 * 0.8) as u64;
     let (level, label, detail) = if vram >= need {
         let note = if free_vram < need {
@@ -81,7 +87,27 @@ pub fn fit(size_mb: u64, hw: &Hardware) -> Fit {
                 gb(vram)
             ),
         )
-    } else if vram > 0 && vram + ram >= need {
+    } else if vram + ram_total >= need && vram + free_now < size_mb + OVERHEAD_FIXED_MB as u64 {
+        let swap = if hw.swap_free_mb > 0 {
+            format!(" (plus {} of swap)", gb(hw.swap_free_mb))
+        } else {
+            String::new()
+        };
+        let place = if vram > 0 {
+            format!("{} of VRAM plus system memory", gb(vram))
+        } else {
+            "system memory".to_string()
+        };
+        (
+            FitLevel::LowMemory,
+            "Not enough free memory",
+            format!(
+                "Needs about {} of {place}, but only {} of system memory is free right now{swap}. Close other programs first.",
+                gb(need),
+                gb(hw.ram_available_mb)
+            ),
+        )
+    } else if vram > 0 && vram + ram_total >= need {
         (
             FitLevel::Partial,
             "Partly on CPU",
@@ -268,7 +294,7 @@ pub fn measured_vs_estimate(estimate: FitLevel, gpu_percent: Option<u8>) -> Vec<
         FitLevel::Gpu if p < 90 => vec![format!(
             "The estimate said this fits in GPU memory, but only {p}% is loaded there. Another program may be using VRAM, or the context cache is large (see Performance)."
         )],
-        FitLevel::Partial | FitLevel::Cpu if p >= 100 => {
+        FitLevel::Partial | FitLevel::Cpu | FitLevel::LowMemory if p >= 100 => {
             vec!["Better than estimated: the whole model is on the GPU.".to_string()]
         }
         _ => Vec::new(),
@@ -338,6 +364,7 @@ mod tests {
             },
             ram_total_mb: ram,
             ram_available_mb: ram,
+            swap_free_mb: 0,
             cpu_threads: 8,
             disk_free_mb: Some(100_000),
         }
@@ -350,6 +377,59 @@ mod tests {
         assert_eq!(fit(19000, &hw(8192, 8000)).level, FitLevel::TooLarge);
         assert_eq!(fit(4700, &hw(0, 16000)).level, FitLevel::Cpu);
         assert_eq!(fit(19000, &hw(0, 16000)).level, FitLevel::TooLarge);
+    }
+
+    #[test]
+    fn low_free_memory_is_reported_apart_from_too_large() {
+        let free = |vram, total, available| {
+            let mut h = hw(vram, total);
+            h.ram_available_mb = available;
+            h
+        };
+        // llama3.1:8b (4.6 GB) on a 7.7 GB machine without a GPU.
+        let low = fit(4700, &free(0, 7843, 3380));
+        assert_eq!(low.level, FitLevel::LowMemory);
+        assert_eq!(low.label, "Not enough free memory");
+        assert!(
+            low.detail.contains("only 3.3 GB of system memory is free"),
+            "{}",
+            low.detail
+        );
+        // The same model fits once enough memory is free, and a small one fits either way.
+        assert_eq!(fit(4700, &free(0, 7843, 6500)).level, FitLevel::Cpu);
+        assert_eq!(fit(1900, &free(0, 7843, 3380)).level, FitLevel::Cpu);
+        // Exactly enough is enough.
+        let need = 4700 + 512;
+        assert_eq!(fit(4700, &free(0, 7843, need)).level, FitLevel::Cpu);
+        assert_eq!(
+            fit(4700, &free(0, 7843, need - 1)).level,
+            FitLevel::LowMemory
+        );
+        // Seen on a real 7.7 GB machine: with this much RAM and swap free, llama3.1:8b was
+        // killed by the kernel and gemma3:4b (3.1 GB) answered.
+        let mut real = free(0, 7843, 4300);
+        real.swap_free_mb = 539;
+        assert_eq!(fit(4693, &real).level, FitLevel::LowMemory);
+        assert!(fit(4693, &real).detail.contains("0.5 GB of swap"));
+        assert_eq!(fit(3184, &real).level, FitLevel::Cpu);
+        // More than the machine has at all stays "too large".
+        assert_eq!(fit(9000, &free(0, 7843, 3380)).level, FitLevel::TooLarge);
+        // Split between GPU and system memory.
+        assert_eq!(
+            fit(9300, &free(8192, 16000, 500)).level,
+            FitLevel::LowMemory
+        );
+        assert_eq!(fit(5200, &free(8192, 16000, 500)).level, FitLevel::Gpu);
+    }
+
+    #[test]
+    fn a_model_without_enough_free_memory_is_never_the_best_suggestion() {
+        let mut h = hw(0, 7843);
+        h.ram_available_mb = 3380;
+        let list = suggestions(&h, &[]);
+        assert!(list.iter().any(|s| s.fit.level == FitLevel::LowMemory));
+        assert!(list.iter().any(|s| s.best));
+        assert!(list.iter().all(|s| !s.best || s.fit.level == FitLevel::Cpu));
     }
 
     #[test]
