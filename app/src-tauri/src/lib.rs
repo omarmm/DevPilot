@@ -104,6 +104,8 @@ pub fn run() {
             commands::models_snapshot,
             commands::models_pull,
             commands::models_test,
+            commands::models_try_image,
+            commands::clipboard_image,
             commands::models_install_ollama,
             commands::models_remove,
             commands::models_tuning_apply,

@@ -21,12 +21,16 @@ const PORT: u16 = 11434;
 const RED_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGP4z8BAEiJN9aiGUQ1DSgMAkPn/Afnh+ngAAAAASUVORK5CYII=";
 pub const DEFAULT_PROMPT: &str = "Write a Python function that reverses a string, in one line.";
 const MAX_PROMPT: usize = 2000;
+/// About 7.5 MB of image; the app scales screenshots far below this.
+const MAX_IMAGE_BASE64: usize = 10_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Chat,
     Tools,
     Vision,
+    /// A prompt about an image the user picked.
+    Image,
 }
 
 impl Kind {
@@ -51,6 +55,8 @@ pub struct TestResult {
     pub reply: String,
     pub tokens_per_second: Option<f64>,
     pub load_seconds: Option<f64>,
+    /// Time spent reading the prompt. For an image on a CPU this is most of the wait.
+    pub prompt_seconds: Option<f64>,
     pub prompt_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
     pub gpu_percent: Option<u8>,
@@ -177,7 +183,7 @@ fn refused(why: &str, fit: Option<&Fit>) -> CoreError {
 
 fn request_for(kind: Kind, name: &str, prompt: &str, caps: &[String]) -> Value {
     let mut body = match kind {
-        Kind::Chat => json!({ "messages": [{ "role": "user", "content": prompt }] }),
+        Kind::Chat | Kind::Image => json!({ "messages": [{ "role": "user", "content": prompt }] }),
         Kind::Tools => json!({
             "messages": [{ "role": "user", "content": "What is the weather in Cairo right now? Use the tool." }],
             "tools": [{ "type": "function", "function": {
@@ -193,8 +199,7 @@ fn request_for(kind: Kind, name: &str, prompt: &str, caps: &[String]) -> Value {
     body["model"] = json!(name);
     body["stream"] = json!(false);
     // Keep the run short, and skip the long "thinking" phase for models that have one.
-    body["options"] =
-        json!({ "num_predict": if kind == Kind::Chat { 300 } else { 120 }, "temperature": 0.2 });
+    body["options"] = json!({ "num_predict": match kind { Kind::Image => 500, Kind::Chat => 300, _ => 120 }, "temperature": 0.2 });
     if caps.iter().any(|c| c == "thinking") {
         body["think"] = json!(false);
     }
@@ -205,6 +210,33 @@ pub fn run(ctx: &Ctx, name: &str, kind: &str, prompt: &str) -> CoreResult<TaskId
     run_on(ctx, PORT, name, kind, prompt)
 }
 
+/// Ask a vision model about an image. `image` is a base64 PNG or JPEG; it goes to the local
+/// Ollama only and is never written to disk or to the task log.
+pub fn run_image(ctx: &Ctx, name: &str, prompt: &str, image: &str) -> CoreResult<TaskId> {
+    run_image_on(ctx, PORT, name, prompt, image)
+}
+
+pub(crate) fn run_image_on(
+    ctx: &Ctx,
+    port: u16,
+    name: &str,
+    prompt: &str,
+    image: &str,
+) -> CoreResult<TaskId> {
+    if image.len() > MAX_IMAGE_BASE64 {
+        return Err(CoreError::invalid("That image is too large."));
+    }
+    // The first bytes of a PNG or JPEG, as base64.
+    let known = image.starts_with("iVBORw0KGgo") || image.starts_with("/9j/");
+    let base64 = image
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
+    if !known || !base64 {
+        return Err(CoreError::invalid("Choose a PNG or JPEG image."));
+    }
+    start(ctx, port, name, Kind::Image, prompt, Some(image))
+}
+
 pub(crate) fn run_on(
     ctx: &Ctx,
     port: u16,
@@ -212,12 +244,24 @@ pub(crate) fn run_on(
     kind: &str,
     prompt: &str,
 ) -> CoreResult<TaskId> {
-    let kind = Kind::parse(kind)?;
+    start(ctx, port, name, Kind::parse(kind)?, prompt, None)
+}
+
+fn start(
+    ctx: &Ctx,
+    port: u16,
+    name: &str,
+    kind: Kind,
+    prompt: &str,
+    image: Option<&str>,
+) -> CoreResult<TaskId> {
     if !crate::domain::models::valid_name(name) {
         return Err(CoreError::invalid("That is not a valid model name."));
     }
     let prompt = prompt.trim();
-    if kind == Kind::Chat && (prompt.is_empty() || prompt.chars().count() > MAX_PROMPT) {
+    if matches!(kind, Kind::Chat | Kind::Image)
+        && (prompt.is_empty() || prompt.chars().count() > MAX_PROMPT)
+    {
         return Err(CoreError::invalid(format!(
             "Write a prompt of up to {MAX_PROMPT} characters."
         )));
@@ -230,17 +274,26 @@ pub(crate) fn run_on(
                     .with_hint("Pick a model marked Tools."),
             );
         }
-        Kind::Vision if !caps.iter().any(|c| c == "vision") => {
+        Kind::Vision | Kind::Image if !caps.iter().any(|c| c == "vision") => {
             return Err(CoreError::conflict("This model cannot read images.")
                 .with_hint("Pick a model marked Vision."));
         }
         _ => {}
     }
     let (name, prompt) = (name.to_string(), prompt.to_string());
+    let image = image.map(String::from);
     let (runner, paths, dir) = (ctx.runner.clone(), ctx.paths.clone(), models_dir(ctx));
-    ctx.tasks.spawn(format!("Test {name}"), "model-test", Some("model-test".into()), move |task| {
+    let title = if kind == Kind::Image {
+        format!("Try {name} with an image")
+    } else {
+        format!("Test {name}")
+    };
+    ctx.tasks.spawn(title, "model-test", Some("model-test".into()), move |task| {
         task.progress(None, "Loading the model and waiting for an answer. This can take a few minutes on a CPU.");
-        let body = request_for(kind, &name, &prompt, &caps);
+        let mut body = request_for(kind, &name, &prompt, &caps);
+        if let Some(image) = image {
+            body["messages"][0]["images"] = json!([image]);
+        }
         // Estimated before loading: afterwards the model itself has used the free memory.
         let fit = get_json(port, "/api/tags")
             .and_then(|t| t["models"].as_array()?.iter().find(|m| m["name"].as_str() == Some(name.as_str()))?["size"].as_u64())
@@ -265,6 +318,7 @@ pub(crate) fn run_on(
         };
         let (passed, verdict, shown) = match kind {
             Kind::Chat => (!content.is_empty(), if content.is_empty() { "The model returned an empty answer.".to_string() } else { "The model answered.".to_string() }, content),
+            Kind::Image => (!content.is_empty(), if content.is_empty() { "The model returned an empty answer.".to_string() } else { "The model answered about your image.".to_string() }, content),
             Kind::Tools => match calls.iter().find(|c| c["function"]["name"] == "get_weather") {
                 Some(call) => (true, "Tool calling works: the model called get_weather.".to_string(), format!("get_weather {}", call["function"]["arguments"])),
                 None => (false, "The model answered without calling the tool. It may not follow tool instructions reliably.".to_string(), content),
@@ -293,13 +347,14 @@ pub(crate) fn run_on(
         let result = TestResult {
             rating,
             notes,
-            kind: match kind { Kind::Chat => "chat", Kind::Tools => "tools", Kind::Vision => "vision" },
+            kind: match kind { Kind::Chat => "chat", Kind::Tools => "tools", Kind::Vision => "vision", Kind::Image => "image" },
             model: name.clone(),
             passed,
             verdict,
             reply: shown,
             tokens_per_second,
             load_seconds: secs("load_duration").map(|s| (s * 10.0).round() / 10.0),
+            prompt_seconds: secs("prompt_eval_duration").map(|s| (s * 10.0).round() / 10.0),
             prompt_tokens: reply["prompt_eval_count"].as_u64(),
             output_tokens: reply["eval_count"].as_u64(),
             gpu_percent,
@@ -338,7 +393,7 @@ mod tests {
                         break;
                     }
                 }
-                let stats = r#""load_duration":1500000000,"prompt_eval_count":20,"eval_count":40,"eval_duration":2000000000"#;
+                let stats = r#""load_duration":1500000000,"prompt_eval_count":20,"prompt_eval_duration":83466550000,"eval_count":40,"eval_duration":2000000000"#;
                 // Like Ollama when the kernel kills it: the connection just ends.
                 if req.starts_with("POST /api/chat") && req.contains("crash:") {
                     continue;
@@ -353,6 +408,11 @@ mod tests {
                     format!(
                         r#"{{"message":{{"content":"","tool_calls":[{{"function":{{"name":"get_weather","arguments":{{"city":"Cairo"}}}}}}]}},{stats}}}"#
                     )
+                } else if req.starts_with("POST /api/chat")
+                    && req.contains("ECHO")
+                    && req.contains(RED_PNG_BASE64)
+                {
+                    format!(r#"{{"message":{{"content":"prompt and image received"}},{stats}}}"#)
                 } else if req.starts_with("POST /api/chat") && req.contains("\"images\"") {
                     format!(r#"{{"message":{{"content":"Red"}},{stats}}}"#)
                 } else if req.starts_with("POST /api/chat") {
@@ -461,6 +521,34 @@ mod tests {
         assert!(killed.message.contains("memory ran out"));
         assert!(killed.detail.unwrap().contains("signal: killed"));
         assert_eq!(refused("model is broken", None).message, "model is broken");
+    }
+
+    #[test]
+    fn image_prompts_send_the_picture_and_reach_only_vision_models() {
+        let port = serve();
+        let (c, _h) = ctx();
+        let id = run_image_on(&c, port, "m:1b", "ECHO", RED_PNG_BASE64).unwrap();
+        let out = outcome(&c, id);
+        assert_eq!(out["kind"], "image");
+        assert_eq!(out["passed"], true);
+        // The server saw exactly this prompt and picture.
+        assert_eq!(out["reply"], "prompt and image received");
+        assert_eq!(out["promptSeconds"], 83.5);
+        // An image run is not a comparable speed test.
+        assert!(load_last(&c.paths).is_empty());
+
+        let refused = |name: &str, prompt: &str, image: &str| {
+            run_image_on(&c, port, name, prompt, image)
+                .unwrap_err()
+                .message
+        };
+        assert!(refused("tiny:1b", "hi", RED_PNG_BASE64).contains("cannot read images"));
+        assert!(refused("m:1b", " ", RED_PNG_BASE64).contains("Write a prompt"));
+        assert!(refused("m:1b", "hi", "R0lGODlhAQABAAAAACw=").contains("PNG or JPEG"));
+        assert!(refused("m:1b", "hi", "/9j/\"}],\"x\":\"").contains("PNG or JPEG"));
+        let huge = format!("/9j/{}", "A".repeat(MAX_IMAGE_BASE64));
+        assert!(refused("m:1b", "hi", &huge).contains("too large"));
+        assert!(run_on(&c, port, "m:1b", "image", "hi").is_err());
     }
 
     #[test]

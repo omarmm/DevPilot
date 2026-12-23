@@ -383,8 +383,11 @@
 @keyframes pop-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 @keyframes slide-up { from { opacity: 0; transform: translateY(10px); } }
 
-.field input:not([type="checkbox"]), .field select { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.field input:not([type="checkbox"]), .field select, .field textarea { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.field textarea { resize: vertical; }
+.image-drop { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 110px; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; }
+.image-drop img, .tested-image { max-width: 100%; max-height: 240px; border-radius: 6px; object-fit: contain; }
 .action-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .field .row-sub { white-space: pre-wrap; overflow: visible; text-overflow: clip; }
 

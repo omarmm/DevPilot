@@ -152,6 +152,10 @@ export const api = {
   inspectBundle: (path: string) => call<BundlePreview>("migration_inspect", { path }),
   models: () => call<ModelsSnapshot>("models_snapshot"),
   testModel: (name: string, kind: "chat" | "tools" | "vision", prompt: string) => call<number>("models_test", { name, kind, prompt }),
+  /** The clipboard image as a PNG data URL, or null. Native, because WebKitGTK hides pasted images. */
+  clipboardImage: () => call<string | null>("clipboard_image"),
+  /** `image` is a PNG or JPEG data URL. */
+  tryImage: (name: string, prompt: string, image: string) => call<number>("models_try_image", { name, prompt, image: image.slice(image.indexOf(",") + 1) }),
   installOllama: () => call<void>("models_install_ollama"),
   pullModel: (name: string) => call<number>("models_pull", { name }),
   removeModel: (name: string) => call<number>("models_remove", { name }),
