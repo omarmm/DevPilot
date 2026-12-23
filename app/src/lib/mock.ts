@@ -295,6 +295,9 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
       modelsDir: `${HOME}/.ollama/models`,
     }),
     models_install_ollama: () => null,
+    clipboard_image: () => "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGP4z8BAEiJN9aiGUQ1DSgMAkPn/Afnh+ngAAAAASUVORK5CYII=",
+    models_try_image: ({ name }) =>
+      startTask(`Try ${String(name)} with an image`, "model-test", undefined, { kind: "image", model: name, passed: true, verdict: "The model answered about your image.", reply: "A settings window with a red square.", tokensPerSecond: 21, loadSeconds: 3.2, promptSeconds: 12.4, promptTokens: 280, outputTokens: 60, gpuPercent: 100, rating: null, notes: [] }),
     models_test: ({ name, kind }) =>
       startTask(`Test ${String(name)}`, "model-test", undefined, {
         kind,
@@ -304,6 +307,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
         reply: kind === "tools" ? 'get_weather {"city":"Cairo"}' : kind === "vision" ? "Red" : "lambda s: s[::-1]",
         tokensPerSecond: 24.5,
         loadSeconds: 2.1,
+        promptSeconds: 0.2,
         promptTokens: 20,
         outputTokens: 40,
         gpuPercent: 100,

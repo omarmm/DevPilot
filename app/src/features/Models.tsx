@@ -1,11 +1,13 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Cpu } from "lucide-react";
 import { useFormDialog, useTaskBusy } from "../components/actions";
 import { Button, Callout, Card, ErrorState, ExpandList, ExpandRow, PageHeader, RefreshButton, SkeletonRows, StatusBadge, TaskInline, useAccordion } from "../components/ui";
 import { api } from "../lib/ipc";
+import type { PreparedImage } from "../lib/image";
 import { useQuery } from "../lib/query";
 import { useTasks } from "../lib/tasks";
 import type { Hardware, Health, InstalledModel, ModelFit, ModelTestResult, Tuning } from "../lib/types";
+import { TryImageDialog } from "./TryImageDialog";
 
 const FIT_HEALTH: Record<ModelFit["level"], Health> = { gpu: "ok", partial: "attention", cpu: "attention", lowMemory: "attention", tooLarge: "error" };
 const CAP_LABEL: Record<string, string> = { completion: "Chat", tools: "Tools", vision: "Vision", thinking: "Reasoning", embedding: "Embeddings", insert: "Code insert" };
@@ -48,6 +50,11 @@ export function Models() {
   const [testId, setTestId] = useState<number | null>(null);
   const testTask = tasks.byId(testId);
   const testResult = testTask?.status === "succeeded" ? (testTask.result as ModelTestResult | null) : null;
+  const [image, setImage] = useState<PreparedImage | null>(null);
+  const [imageFor, setImageFor] = useState<{ model: string; warning: ReactNode } | null>(null);
+  /** What the latest image test sent, shown beside its answer. */
+  const [sent, setSent] = useState<string | null>(null);
+  const closeImage = useCallback(() => setImageFor(null), []);
   const testBusy = testTask?.status === "running";
   const start = (begin: () => Promise<number>) => void tasks.start(begin).then(setTaskId);
 
@@ -107,6 +114,16 @@ export function Models() {
     const warning = await memoryWarning(m);
     if (!warning) return runTest(m.name, kind, "");
     form.open({ title: `Test ${m.name}?`, description: warning, submitLabel: "Run anyway", onSubmit: () => runTest(m.name, kind, "") });
+  };
+  const openImage = async (m: InstalledModel) => {
+    const warning = await memoryWarning(m);
+    setImageFor({ model: m.name, warning });
+  };
+  const runImage = (prompt: string, picked: PreparedImage) => {
+    const { model } = imageFor!;
+    closeImage();
+    setSent(picked.url);
+    void tasks.start(() => api.tryImage(model, prompt, picked.url)).then(setTestId);
   };
   const tryModel = async (m: InstalledModel) => {
     const { name } = m;
@@ -222,6 +239,7 @@ export function Models() {
   return (
     <>
       {form.dialog}
+      {imageFor && <TryImageDialog model={imageFor.model} warning={imageFor.warning} image={image} onImage={setImage} onClose={closeImage} onRun={runImage} />}
       <PageHeader
         title="Local Models"
         description="Models served by Ollama on this computer, and what your hardware can run."
@@ -238,6 +256,7 @@ export function Models() {
       <TaskInline task={testTask} />
       {testResult && (
         <Callout tone={testResult.passed ? "ok" : "attention"} title={`${testResult.model}: ${testResult.verdict}`}>
+          {testResult.kind === "image" && sent && <img className="tested-image" src={sent} alt="Image that was sent" />}
           {testResult.reply && <pre className="command-preview selectable">{testResult.reply}</pre>}
           {testResult.rating && <p className="row-sub"><strong>{testResult.rating.label}.</strong> {testResult.rating.detail} Rule of thumb from the measured speed, not a quality score.</p>}
           {testResult.notes.map((n) => <p key={n} className="row-sub">{n}</p>)}
@@ -245,6 +264,7 @@ export function Models() {
             {[
               testResult.tokensPerSecond !== null ? `${testResult.tokensPerSecond} tokens/s` : null,
               testResult.loadSeconds !== null ? `loaded in ${testResult.loadSeconds}s` : null,
+              testResult.kind === "image" && testResult.promptSeconds !== null ? `read the image in ${testResult.promptSeconds}s` : null,
               testResult.outputTokens !== null ? `${testResult.outputTokens} tokens out` : null,
               testResult.gpuPercent !== null ? `${testResult.gpuPercent}% in GPU memory` : null,
             ].filter(Boolean).join(" · ")}
@@ -315,6 +335,7 @@ export function Models() {
                       <div className="action-row">
                         <Button size="sm" variant="primary" disabled={busy || testBusy} aria-label={`Try ${m.name}`} onClick={() => void tryModel(m)}>Try it</Button>
                         {m.capabilities.includes("tools") && <Button size="sm" disabled={busy || testBusy} aria-label={`Test tool calling ${m.name}`} onClick={() => void checkModel(m, "tools")}>Test tools</Button>}
+                        {m.capabilities.includes("vision") && <Button size="sm" disabled={busy || testBusy} aria-label={`Try image ${m.name}`} onClick={() => void openImage(m)}>Try an image</Button>}
                         {m.capabilities.includes("vision") && <Button size="sm" disabled={busy || testBusy} aria-label={`Test vision ${m.name}`} onClick={() => void checkModel(m, "vision")}>Test vision</Button>}
                         <Button size="sm" disabled={busy} aria-label={`Export ${m.name}`} onClick={() => void exportModel(m.name)}>Export to folder</Button>
                         <Button size="sm" disabled={busy} aria-label={`Remove ${m.name}`} onClick={() => remove(m.name)}>Remove</Button>

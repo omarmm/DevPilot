@@ -413,6 +413,48 @@ pub async fn models_install_ollama(state: State<'_, AppState>) -> CoreResult<()>
 }
 
 #[tauri::command]
+pub async fn models_try_image(
+    state: State<'_, AppState>,
+    name: String,
+    prompt: String,
+    image: String,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::model_test::run_image(&ctx, &name, &prompt, &image)
+    })
+    .await
+}
+
+/// The clipboard image as a PNG data URL, read only when the user asks to paste one.
+/// WebKitGTK does not expose pasted images to the page, but GTK does.
+#[tauri::command]
+pub async fn clipboard_image(app: tauri::AppHandle) -> CoreResult<Option<String>> {
+    use base64::Engine;
+    let failed = || CoreError::invalid("The clipboard could not be read.");
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).request_image(move |_, image| {
+            let _ = tx.send(image.map(|i| i.save_to_bufferv("png", &[])));
+        });
+    })
+    .map_err(|_| failed())?;
+    let png = tauri::async_runtime::spawn_blocking(move || {
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+    })
+    .await
+    .map_err(|_| failed())?
+    .map_err(|_| failed())?;
+    match png {
+        None => Ok(None),
+        Some(Err(_)) => Err(failed()),
+        Some(Ok(bytes)) => Ok(Some(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ))),
+    }
+}
+
+#[tauri::command]
 pub async fn models_test(
     state: State<'_, AppState>,
     name: String,

@@ -213,13 +213,14 @@ export interface Hardware {
 }
 
 export interface ModelTestResult {
-  kind: "chat" | "tools" | "vision";
+  kind: "chat" | "tools" | "vision" | "image";
   model: string;
   passed: boolean;
   verdict: string;
   reply: string;
   tokensPerSecond: number | null;
   loadSeconds: number | null;
+  promptSeconds: number | null;
   promptTokens: number | null;
   outputTokens: number | null;
   gpuPercent: number | null;
