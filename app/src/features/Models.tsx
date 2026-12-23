@@ -74,6 +74,19 @@ export function Models() {
       onSubmit: () => start(() => api.removeModel(name)),
     });
 
+  const installOllama = () =>
+    form.open({
+      title: "Install Ollama?",
+      description: (
+        <>
+          {data?.installNotes.map((n) => <p key={n}>{n}</p>)}
+          <p>A terminal opens and shows every step. When it finishes, come back here and press Refresh.</p>
+        </>
+      ),
+      command: data?.installCommand,
+      submitLabel: "Open installer",
+      onSubmit: () => void api.installOllama().catch((e: unknown) => form.open({ title: "Could not start the installer", description: e instanceof Error ? e.message : String(e), submitLabel: "OK", onSubmit: () => {} })),
+    });
   const exportModel = async (name: string) => {
     const dest = await api.chooseFolder();
     if (!dest) return;
@@ -210,7 +223,10 @@ export function Models() {
           )}
           {data.state === "notInstalled" && (
             <Callout tone="attention" title="Ollama is not installed">
-              Install it from https://ollama.com/download, then refresh. The suggestions below already account for your hardware.
+              Install it to download and run models here. The suggestions below already account for your hardware.
+              <div className="action-row">
+                <Button size="sm" variant="primary" onClick={installOllama}>Install Ollama</Button>
+              </div>
             </Callout>
           )}
           {data.state === "notRunning" && (

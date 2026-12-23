@@ -236,7 +236,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
   };
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
-    app_info: () => ({ version: "0.6.0-alpha.9", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
+    app_info: () => ({ version: "0.6.0-alpha.10", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
     ui_prefs_get: () => ({}),
     ui_prefs_set: () => null,
     overview_snapshot: () => overview,
@@ -279,6 +279,8 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     models_snapshot: () => ({
       state: "ready",
       version: "0.9.0",
+      installNotes: [],
+      installCommand: "curl -fsSL https://ollama.com/install.sh -o /tmp/devpilot-ollama-install.sh && sh /tmp/devpilot-ollama-install.sh",
       tuning: { service: true, managed: false, effective: { flashAttention: false, kvCache: "f16", context: null, parallel: null, maxLoaded: null } },
       hardware: { gpus: [{ name: "NVIDIA GeForce RTX 4060", vendor: "NVIDIA", vramTotalMb: 8188, vramFreeMb: 7000 }], ramTotalMb: 31900, ramAvailableMb: 24000, cpuThreads: 16, diskFreeMb: 220000 },
       models: [
@@ -292,6 +294,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
       ],
       modelsDir: `${HOME}/.ollama/models`,
     }),
+    models_install_ollama: () => null,
     models_pull: () => startTask("Download model", "models"),
     models_remove: () => startTask("Remove model", "models"),
     models_tuning_apply: () => startTask("Apply Ollama performance settings", "models"),

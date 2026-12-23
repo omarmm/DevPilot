@@ -10,6 +10,7 @@ use super::model_tuning::{self, TuningState};
 use super::{Ctx, actions};
 use crate::adapters::hardware::{self, Hardware};
 use crate::adapters::local_http;
+use crate::adapters::terminal;
 use crate::domain::models::{self, AdviceInput, Fit, Suggestion};
 use crate::error::{CoreError, CoreResult};
 use crate::process::CommandSpec;
@@ -42,6 +43,9 @@ pub struct InstalledModel {
 #[serde(rename_all = "camelCase")]
 pub struct ModelsSnapshot {
     pub tuning: TuningState,
+    /// What installing Ollama here would do, shown before the user confirms. Empty once installed.
+    pub install_notes: Vec<String>,
+    pub install_command: &'static str,
     /// `ready`, `notRunning` or `notInstalled`.
     pub state: &'static str,
     pub version: Option<String>,
@@ -116,6 +120,12 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
     let installed = ctx.runner.which("ollama").is_some();
     let Some(tags) = tags else {
         return Ok(ModelsSnapshot {
+            install_command: INSTALL_COMMAND,
+            install_notes: if installed {
+                Vec::new()
+            } else {
+                install_notes(ctx, &hardware)
+            },
             tuning: model_tuning::state(ctx),
             state: if installed {
                 "notRunning"
@@ -209,6 +219,8 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
     models.sort_by(|a, b| a.name.cmp(&b.name));
     let names: Vec<String> = models.iter().map(|m| m.name.clone()).collect();
     Ok(ModelsSnapshot {
+        install_command: INSTALL_COMMAND,
+        install_notes: Vec::new(),
         tuning,
         state: "ready",
         version,
@@ -217,6 +229,45 @@ pub(crate) fn snapshot_on(ctx: &Ctx, port: u16) -> CoreResult<ModelsSnapshot> {
         models,
         models_dir: dir.to_string_lossy().into_owned(),
     })
+}
+
+/// The official installer, downloaded to a file first so a broken download never runs half a script.
+pub const INSTALL_COMMAND: &str = "curl -fsSL https://ollama.com/install.sh -o /tmp/devpilot-ollama-install.sh && sh /tmp/devpilot-ollama-install.sh";
+
+/// What the installer will do on this computer, from the hardware that was detected.
+pub(crate) fn install_notes(ctx: &Ctx, hw: &Hardware) -> Vec<String> {
+    let mut notes = vec!["Uses Ollama's official installer. It asks for your administrator password in the terminal, creates an `ollama` user and a systemd service, and starts it. The download is roughly 2 GB.".to_string()];
+    let nvidia_card = ctx
+        .runner
+        .run(&CommandSpec::new("lspci").timeout_secs(5))
+        .is_ok_and(|o| {
+            o.stdout
+                .lines()
+                .any(|l| l.contains("NVIDIA") && (l.contains("VGA") || l.contains("3D controller")))
+        });
+    if hw.gpus.iter().any(|g| g.vendor == "NVIDIA") {
+        notes.push("NVIDIA GPU and driver found: Ollama will use it through CUDA.".into());
+    } else if nvidia_card {
+        notes.push("An NVIDIA card is present but its driver is not working (nvidia-smi is missing). Ollama would run on the CPU. Install the NVIDIA driver first (Driver Manager / Additional Drivers), restart, then install Ollama.".into());
+    } else if hw.gpus.iter().any(|g| g.vendor == "AMD") {
+        notes.push("AMD GPU found: the installer also downloads the ROCm components, which adds another 1 to 2 GB.".into());
+    } else {
+        notes.push(
+            "No supported GPU found: models will run on the CPU, so choose small ones.".into(),
+        );
+    }
+    notes
+}
+
+/// Open the official installer in a visible terminal (it needs the user's sudo password).
+pub fn install_ollama(ctx: &Ctx) -> CoreResult<()> {
+    if ctx.runner.which("ollama").is_some() {
+        return Err(CoreError::conflict("Ollama is already installed."));
+    }
+    actions::require(ctx, "curl", "Install curl first: sudo apt install curl")?;
+    let home = ctx.paths.home();
+    let script = terminal::script_in_dir(home, &["sh", "-c", INSTALL_COMMAND]);
+    actions::open_terminal(ctx, home, &script)
 }
 
 /// Download a model. Names are validated; a known size is checked against free disk space.
@@ -373,6 +424,67 @@ mod tests {
         let snap = snapshot_on(&c, 1).unwrap();
         assert_eq!(snap.state, "notRunning");
         assert!(!snap.suggestions.is_empty());
+    }
+
+    #[test]
+    fn install_notes_follow_the_hardware_and_install_opens_a_terminal() {
+        use crate::adapters::hardware::Gpu;
+        let nvidia_card =
+            "01:00.0 VGA compatible controller: NVIDIA Corporation AD107 [GeForce RTX 4060]\n";
+        let (c, _h, _) = ctx(FakeRunner::new().on(&["lspci"], Ok(Output::ok(nvidia_card))));
+        let none = Hardware {
+            gpus: vec![],
+            ram_total_mb: 8000,
+            ram_available_mb: 6000,
+            cpu_threads: 8,
+            disk_free_mb: Some(90000),
+        };
+        assert!(
+            install_notes(&c, &none)
+                .iter()
+                .any(|n| n.contains("driver is not working"))
+        );
+        let working = Hardware {
+            gpus: vec![Gpu {
+                name: "RTX".into(),
+                vendor: "NVIDIA",
+                vram_total_mb: 8188,
+                vram_free_mb: Some(8000),
+            }],
+            ..none.clone()
+        };
+        assert!(
+            install_notes(&c, &working)
+                .iter()
+                .any(|n| n.contains("CUDA"))
+        );
+        let amd = Hardware {
+            gpus: vec![Gpu {
+                name: "RX".into(),
+                vendor: "AMD",
+                vram_total_mb: 8192,
+                vram_free_mb: None,
+            }],
+            ..none.clone()
+        };
+        let (c2, _h2, _) = ctx(FakeRunner::new());
+        assert!(install_notes(&c2, &amd).iter().any(|n| n.contains("ROCm")));
+        assert!(install_notes(&c2, &none).iter().any(|n| n.contains("CPU")));
+
+        // Already installed: refuse. Missing curl: say so.
+        let (installed, _h3, _) = ctx(FakeRunner::new().with_programs(&["ollama", "curl"]));
+        assert!(install_ollama(&installed).is_err());
+        let (ok, _h5, fake) = ctx(FakeRunner::new()
+            .with_programs(&["curl", "gnome-terminal"])
+            .on_match(|_| true, Ok(Output::ok(""))));
+        install_ollama(&ok).unwrap();
+        assert!(
+            fake.calls()
+                .iter()
+                .any(|c| c.argv().join(" ").contains("https://ollama.com/install.sh"))
+        );
+        let (no_curl, _h4, _) = ctx(FakeRunner::new().with_programs(&["gnome-terminal"]));
+        assert!(install_ollama(&no_curl).is_err());
     }
 
     #[test]

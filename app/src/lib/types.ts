@@ -233,6 +233,8 @@ export interface TuningState {
 
 export interface ModelsSnapshot {
   tuning: TuningState;
+  installNotes: string[];
+  installCommand: string;
   state: "ready" | "notRunning" | "notInstalled";
   version: string | null;
   hardware: Hardware;

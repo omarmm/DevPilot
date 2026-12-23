@@ -4,7 +4,7 @@
 
 ## التثبيت
 - محتاج Ubuntu 24.04 أو Linux Mint 22 (أو أحدث).
-- `sudo apt install ./DevPilot_0.6.0-alpha.9_amd64.deb`
+- `sudo apt install ./DevPilot_0.6.0-alpha.10_amd64.deb`
 - افتح DevPilot كمستخدم عادي، مش بـ sudo.
 - للمسح بعد الاختبار: `sudo apt remove dev-pilot`
 

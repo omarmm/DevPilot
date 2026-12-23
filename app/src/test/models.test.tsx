@@ -113,3 +113,27 @@ describe("Local Models performance", () => {
     expect(call).toContain('"context":8192');
   });
 });
+
+describe("Install Ollama", () => {
+  it("shows what the installer will do and opens it only after confirmation", async () => {
+    const calls: string[] = [];
+    const base = createMockBackend({ latency: 0 });
+    setBackend({ ...base, invoke: async <T,>(command: string, args?: Record<string, unknown>) => {
+      calls.push(command);
+      if (command === "models_snapshot") {
+        const snap = await base.invoke<Record<string, unknown>>(command, args);
+        return { ...snap, state: "notInstalled", models: [], installNotes: ["No supported GPU found: models will run on the CPU, so choose small ones."], installCommand: "curl -fsSL https://ollama.com/install.sh -o /tmp/x.sh && sh /tmp/x.sh" } as T;
+      }
+      return base.invoke<T>(command, args);
+    } });
+    const user = userEvent.setup();
+    render(<Models />);
+    await user.click(await screen.findByRole("button", { name: "Install Ollama" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/will run on the CPU/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/ollama.com\/install.sh/)).toBeInTheDocument();
+    expect(calls).not.toContain("models_install_ollama");
+    await user.click(within(dialog).getByRole("button", { name: "Open installer" }));
+    await waitFor(() => expect(calls).toContain("models_install_ollama"));
+  });
+});
