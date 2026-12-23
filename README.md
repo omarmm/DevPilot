@@ -4,6 +4,28 @@
 
 DevPilot is a desktop app for setting up and managing a Linux developer workstation: packages and runtimes, local databases, project stacks, Git identities and SSH keys, AI coding agents, local LLMs, and safe backups and migration to another machine. Every change is shown as the exact command first, runs only after you confirm, and appears in an Activity drawer.
 
+## Screenshots
+
+![Overview, Environment and Databases pages](docs/images/overview.gif)
+
+*Workstation health at a glance, then package groups and database servers. Recorded on Linux Mint.*
+
+![Stacks page and install confirmation dialog](docs/images/stacks.gif)
+
+*What your projects need, and the exact command shown before anything is installed. Recorded on Linux Mint, demo data.*
+
+![Local Models page testing an installed model](docs/images/models.gif)
+
+*Hardware, model capabilities and fit, and a quick test with speed and rating (waiting time shortened). Recorded on Linux Mint.*
+
+![Git & SSH page with two demo profiles](docs/images/git-ssh.gif)
+
+*Separate Git identities and SSH keys for each profile. Recorded on Linux Mint, demo data.*
+
+![Import review plan on the Backup & Migration page](docs/images/migration.gif)
+
+*Review what a workstation bundle would change before importing it. Recorded on Linux Mint, demo data.*
+
 > **Status: alpha (`0.6.0-alpha.13`).** The new desktop app (Tauri, Rust and React) lives on the `feat/platform-transformation` branch. Features marked *Ported* have automated tests; *Verified* means checked by hand on a real desktop (see [the device checklist](docs/PHASE_3_DEVICE_CHECKLIST.md)). The original Python/Tkinter app is still in this repository and keeps working.
 
 ## What it does
