@@ -526,6 +526,23 @@ mod tests {
     }
 
     #[test]
+    fn a_database_client_does_not_count_as_the_server() {
+        // Only `psql` (the client) is on PATH: the Databases page says "not installed",
+        // so Stacks must agree.
+        let home = tempfile::tempdir().unwrap();
+        let h = fs::canonicalize(home.path()).unwrap();
+        let (c, _) = ctx(
+            &h,
+            FakeRunner::new().with_programs(&["psql", "mysql", "redis-cli"]),
+        );
+        let snap = snapshot(&c).unwrap();
+        for id in ["postgresql", "mysql", "redis"] {
+            let component = snap.components.iter().find(|x| x.id == id).unwrap();
+            assert_eq!(component.state, "missing", "{id}");
+        }
+    }
+
+    #[test]
     fn docker_install_runs_the_previewed_command() {
         let home = tempfile::tempdir().unwrap();
         let h = fs::canonicalize(home.path()).unwrap();

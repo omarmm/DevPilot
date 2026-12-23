@@ -18,7 +18,7 @@
    "note":"Conflicts with MariaDB on the default port. Use the Databases page to manage it."},
   {"id":"postgresql","name":"PostgreSQL","description":"Relational database server.",
    "detect":{"npm":["pg","postgres"],"python":["psycopg2","psycopg2-binary","psycopg","asyncpg"],"text":["db_connection=pgsql","postgres://","postgresql://"]},
-   "installed_if":{"commands":["psql"],"packages":["postgresql"]},"install":{"type":"apt","packages":["postgresql"]}},
+   "installed_if":{"packages":["postgresql"]},"install":{"type":"apt","packages":["postgresql"]}},
   {"id":"redis","name":"Redis","description":"In-memory data store and queue backend.",
    "detect":{"npm":["redis","ioredis","bullmq","bull"],"composer":["predis/predis"],"python":["redis","celery"],"text":["redis://","redis_url","redis_host"]},
    "installed_if":{"commands":["redis-server"],"packages":["redis-server"]},"install":{"type":"apt","packages":["redis-server"]}}

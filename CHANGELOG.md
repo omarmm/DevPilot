@@ -4,6 +4,7 @@ All notable DevPilot preview releases are documented here.
 
 ## Unreleased
 
+- Fixed: Stacks said PostgreSQL was installed when only the `psql` client was present, while Databases (correctly) said the server was not installed. Stacks now looks for the server package only. MySQL and Redis were already checked by their server programs.
 - Model tests now judge the result on this computer. The measured speed gets a plain rating (Fast, Comfortable, Usable, Slow, Very slow; a rule of thumb, not a quality score), DevPilot compares what was measured with the memory estimate (for example "estimated to fit in GPU memory, but only 60% is loaded there"), and each model remembers its latest chat test so models can be compared on the same machine.
 - Local Models can try a model after you download it. "Try it" sends your prompt and shows the answer with tokens per second, load time and how much sits in GPU memory. "Test tools" checks that a tool-calling model really calls a tool, and "Test vision" checks that a vision model reads a small red test image. Everything stays on 127.0.0.1 and nothing is saved.
 - README rewritten for the new desktop app: pages, safety principles, requirements, building the `.deb`, development commands and current limitations.
@@ -14,7 +15,7 @@ All notable DevPilot preview releases are documented here.
 - Compact, collapsible lists: Databases, Stacks, AI Agents, Toolkit and Environment show one line per item (name, short summary, status). Details and actions appear only for the item you choose, one at a time.
 
 - New Stacks page: DevPilot reads project files (package.json, composer.json, requirements, .env and compose files) to find missing tools such as MongoDB, Redis or PostgreSQL, shows the exact command, and installs only after you confirm. Databases that Ubuntu does not package run in Docker on a free local port. You can add your own components in `~/.config/devpilot/stacks.json` and hide default tools you do not use. See `docs/STACKS.md`.
-- Version is now 0.6.0-alpha.12 so each build installs as a distinct package version.
+- Version is now 0.6.0-alpha.13 so each build installs as a distinct package version.
 
 - Import also accepts safety backups (`.tar.gz`) from Create backup now and the classic app, with secrets redacted on the way in. Import is now a reviewed plan: DevPilot compares the bundle with this machine, recommends what to bring over (profiles that reuse your existing SSH host and key, workspaces remapped to differently spelled folders, missing SSH hosts, missing Git sections, optional take-over of manual `includeIf` rules, config files, new projects) and applies only what you tick. Existing files, projects and Git/SSH settings are never overwritten. The Git/SSH config writer no longer shadows SSH hosts you defined yourself.
 
