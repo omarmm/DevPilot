@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Bot, ExternalLink, PlugZap } from "lucide-react";
 import { useAction, useFormDialog, useTaskBusy } from "../components/actions";
-import { Button, Card, Callout, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
+import { Button, Card, Callout, ErrorState, ExpandList, ExpandRow, PageHeader, RefreshButton, SkeletonRows, StatusBadge, useAccordion } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import type { AgentConfigFile, AgentStatus, Health, Integration } from "../lib/types";
@@ -32,14 +32,17 @@ interface AgentControls {
   onLaunch: () => void;
 }
 
-function AgentCard({ agent, controls }: { agent: AgentStatus; controls: AgentControls }) {
+function AgentCard({ agent, controls, open, onToggle }: { agent: AgentStatus; controls: AgentControls; open: boolean; onToggle: () => void }) {
   return (
-    <Card
-      title={<span className="inline-title"><Bot size={16} /> {agent.name}</span>}
-      subtitle={agent.vendor}
-      actions={<StatusBadge health={agent.health}>{agent.label}</StatusBadge>}
+    <ExpandRow
+      icon={<Bot size={16} />}
+      title={agent.name}
+      summary={`${agent.vendor}${agent.binary.version ? ` · ${agent.binary.version}` : ""}`}
+      badge={<StatusBadge health={agent.health}>{agent.label}</StatusBadge>}
+      open={open}
+      onToggle={onToggle}
     >
-      <div className="card-pad project-details">
+      <>
         <dl className="facts">
           <dt>Command</dt>
           <dd className="mono">{agent.command}</dd>
@@ -96,8 +99,8 @@ function AgentCard({ agent, controls }: { agent: AgentStatus; controls: AgentCon
             <p className="card-subtitle">No supported integration declarations detected.</p>
           )}
         </div>
-      </div>
-    </Card>
+      </>
+    </ExpandRow>
   );
 }
 
@@ -107,6 +110,7 @@ export function Agents() {
   const info = useQuery("appInfo", api.appInfo);
   const { busy, run } = useAction();
   const form = useFormDialog();
+  const acc = useAccordion();
   const installing = useTaskBusy("agent");
   const controlsFor = (agent: AgentStatus): AgentControls => ({
     busy: busy || installing,
@@ -151,9 +155,9 @@ export function Agents() {
           <Callout tone="info" title="Configuration is not connectivity">
             An integration marked Configured means a supported local declaration or plugin marker was found. It does not prove that an MCP server is running, authenticated or reachable.
           </Callout>
-          <div className="tiles">
-            {data.agents.map((agent) => <AgentCard key={agent.id} agent={agent} controls={controlsFor(agent)} />)}
-          </div>
+          <ExpandList label="Agents">
+            {data.agents.map((agent) => <AgentCard key={agent.id} agent={agent} controls={controlsFor(agent)} open={acc.isOpen(agent.id)} onToggle={() => acc.toggle(agent.id)} />)}
+          </ExpandList>
           {!data.curlAvailable && (
             <Callout tone="attention" title="curl is unavailable">
               Agent discovery still works, but curl-dependent setup workflows are unavailable.

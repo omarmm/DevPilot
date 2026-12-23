@@ -21,7 +21,7 @@ export interface CoreErrorShape {
   detail: string | null;
 }
 
-export type SectionId = "overview" | "environment" | "databases" | "projects" | "git" | "agents" | "toolkit" | "backup" | "settings";
+export type SectionId = "overview" | "environment" | "databases" | "projects" | "git" | "agents" | "models" | "toolkit" | "stacks" | "backup" | "settings";
 
 export interface SectionHealth {
   section: SectionId;
@@ -167,6 +167,132 @@ export interface BundlePreview {
   projects: { name: string; files: number }[];
   workspaceRoot: string | null;
   ignored: string[];
+}
+
+export interface ModelFit {
+  level: "gpu" | "partial" | "cpu" | "tooLarge";
+  label: string;
+  detail: string;
+  needsMb: number;
+}
+
+export interface InstalledModel {
+  name: string;
+  sizeMb: number;
+  family: string;
+  parameterSize: string;
+  quantization: string;
+  contextLength: number | null;
+  capabilities: string[];
+  capabilitiesKnown: boolean;
+  modifiedAt: string;
+  loadedGpuPercent: number | null;
+  loaded: boolean;
+  fit: ModelFit;
+  advice: string[];
+  lastTest: LastModelTest | null;
+}
+
+export interface ModelSuggestion {
+  name: string;
+  sizeMb: number;
+  useCase: string;
+  caps: string[];
+  note: string;
+  fit: ModelFit;
+  best: boolean;
+}
+
+export interface Hardware {
+  gpus: { name: string; vendor: string; vramTotalMb: number; vramFreeMb: number | null }[];
+  ramTotalMb: number;
+  ramAvailableMb: number;
+  cpuThreads: number;
+  diskFreeMb: number | null;
+}
+
+export interface ModelTestResult {
+  kind: "chat" | "tools" | "vision";
+  model: string;
+  passed: boolean;
+  verdict: string;
+  reply: string;
+  tokensPerSecond: number | null;
+  loadSeconds: number | null;
+  promptTokens: number | null;
+  outputTokens: number | null;
+  gpuPercent: number | null;
+  rating: { level: "fast" | "comfortable" | "usable" | "slow" | "verySlow"; label: string; detail: string } | null;
+  notes: string[];
+}
+
+export interface LastModelTest {
+  tokensPerSecond: number;
+  ratingLevel: string;
+  ratingLabel: string;
+  atUnix: number;
+}
+
+export interface PackModel {
+  name: string;
+  sizeMb: number;
+  installed: boolean;
+  complete: boolean;
+}
+
+export interface Tuning {
+  flashAttention: boolean;
+  kvCache: "f16" | "q8_0" | "q4_0";
+  context: number | null;
+  parallel: number | null;
+  maxLoaded: number | null;
+}
+
+export interface TuningState {
+  service: boolean;
+  effective: Tuning;
+  managed: boolean;
+}
+
+export interface ModelsSnapshot {
+  tuning: TuningState;
+  installNotes: string[];
+  installCommand: string;
+  state: "ready" | "notRunning" | "notInstalled";
+  version: string | null;
+  hardware: Hardware;
+  models: InstalledModel[];
+  suggestions: ModelSuggestion[];
+  modelsDir: string;
+}
+
+export interface StackProjectNeed {
+  name: string;
+  path: string;
+  reasons: string[];
+}
+
+export interface StackComponent {
+  id: string;
+  name: string;
+  description: string;
+  state: "installed" | "running" | "stopped" | "missing";
+  method: "apt" | "docker" | "manual";
+  preview: string;
+  port: number | null;
+  note: string | null;
+  warning: string | null;
+  projects: StackProjectNeed[];
+  hidden: boolean;
+}
+
+export interface StacksSnapshot {
+  components: StackComponent[];
+  defaults: { id: string; name: string; kind: string; hidden: boolean }[];
+  catalogPath: string;
+  catalogErrors: string[];
+  projectsScanned: number;
+  dockerReady: boolean;
 }
 
 export interface PlanItem {

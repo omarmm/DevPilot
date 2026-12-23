@@ -41,6 +41,24 @@ pub fn snapshot(ctx: &Ctx) -> CoreResult<EnvironmentSnapshot> {
     } else {
         vec![]
     };
+    // Tools the user hid are neither listed nor counted.
+    let hidden = super::stacks::hidden(ctx);
+    let is_hidden = |id: &str| hidden.contains(&format!("group:{id}"));
+    let visible_pkgs: Vec<&str> = catalog::PACKAGE_GROUPS
+        .iter()
+        .filter(|g| !is_hidden(g.id))
+        .flat_map(|g| g.packages.iter().copied())
+        .collect();
+    let hidden_pkgs: Vec<&str> = catalog::PACKAGE_GROUPS
+        .iter()
+        .filter(|g| is_hidden(g.id))
+        .flat_map(|g| g.packages.iter().copied())
+        .filter(|p| !visible_pkgs.contains(p))
+        .collect();
+    let states: Vec<_> = states
+        .into_iter()
+        .filter(|s| !hidden_pkgs.contains(&s.name.as_str()))
+        .collect();
     let mut counts = Counts::default();
     for s in &states {
         match s.health {
@@ -52,6 +70,7 @@ pub fn snapshot(ctx: &Ctx) -> CoreResult<EnvironmentSnapshot> {
     }
     let groups = catalog::PACKAGE_GROUPS
         .iter()
+        .filter(|group| !is_hidden(group.id))
         .map(|group| {
             let packages: Vec<PackageState> = group
                 .packages

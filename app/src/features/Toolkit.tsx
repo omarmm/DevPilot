@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { ExternalLink, Wrench } from "lucide-react";
 import { useAction, useFormDialog, useTaskBusy } from "../components/actions";
-import { Button, Card, Callout, ErrorState, PageHeader, RefreshButton, SkeletonRows, StatusBadge } from "../components/ui";
+import { Button, Card, Callout, ErrorState, ExpandList, ExpandRow, PageHeader, RefreshButton, SkeletonRows, StatusBadge, useAccordion } from "../components/ui";
 import { api } from "../lib/ipc";
 import { useQuery } from "../lib/query";
 import type { ClaudeMemAction, Health, SerenaAction, ToolStatus, UsageReport } from "../lib/types";
@@ -13,15 +13,18 @@ const AGENT_NAMES: Record<string, string> = {
   copilot: "GitHub Copilot CLI",
 };
 
-function ToolCard({ tool, actions }: { tool: ToolStatus; actions: ReactNode }) {
+function ToolCard({ tool, actions, open, onToggle }: { tool: ToolStatus; actions: ReactNode; open: boolean; onToggle: () => void }) {
   const configuredNames = tool.configuredIn.map((id) => AGENT_NAMES[id] ?? id);
   return (
-    <Card
-      title={<span className="inline-title"><Wrench size={16} /> {tool.name}</span>}
-      subtitle={tool.purpose}
-      actions={<StatusBadge health={tool.health}>{tool.label}</StatusBadge>}
+    <ExpandRow
+      icon={<Wrench size={16} />}
+      title={tool.name}
+      summary={tool.purpose}
+      badge={<StatusBadge health={tool.health}>{tool.label}</StatusBadge>}
+      open={open}
+      onToggle={onToggle}
     >
-      <div className="card-pad project-details">
+      <>
         <dl className="facts">
           <dt>Command</dt>
           <dd className="mono">{tool.command}</dd>
@@ -41,8 +44,8 @@ function ToolCard({ tool, actions }: { tool: ToolStatus; actions: ReactNode }) {
             Documentation <ExternalLink size={13} />
           </a>
         </div>
-      </div>
-    </Card>
+      </>
+    </ExpandRow>
   );
 }
 
@@ -64,6 +67,7 @@ export function Toolkit() {
   const configured = useMemo(() => data?.tools.filter((tool) => tool.configuredIn.length > 0).length ?? 0, [data]);
   const { busy, run } = useAction();
   const form = useFormDialog();
+  const acc = useAccordion();
   const working = useTaskBusy("toolkit") || busy;
   const [report, setReport] = useState<UsageReport | null>(null);
   const STALE = ["toolkit", "agents"];
@@ -160,11 +164,12 @@ export function Toolkit() {
           <Callout tone="info" title="Discovery is not configuration health">
             An agent declaration means a supported local configuration marker was found. It does not prove the tool can authenticate, connect or run successfully. ccusage may be available on demand through npx without a global executable.
           </Callout>
-          <div className="tiles">
-            {data.tools.map((tool) => <ToolCard key={tool.id} tool={tool} actions={actionsFor(tool)} />)}
-          </div>
-          <Card title="Usage reports" subtitle="Read from your local agent logs by ccusage and RTK.">
-            <div className="card-pad project-details">
+          <ExpandList label="Tools">
+            {data.tools.map((tool) => <ToolCard key={tool.id} tool={tool} actions={actionsFor(tool)} open={acc.isOpen(tool.id)} onToggle={() => acc.toggle(tool.id)} />)}
+          </ExpandList>
+          <ExpandList label="Reports and services">
+          <ExpandRow title="Usage reports" summary="Read from your local agent logs by ccusage and RTK." open={acc.isOpen("usage")} onToggle={() => acc.toggle("usage")}>
+            <>
               <div className="action-row">
                 <Button disabled={busy} onClick={() => usage("daily")}>Daily</Button>
                 <Button disabled={busy} onClick={() => usage("weekly")}>Weekly</Button>
@@ -192,14 +197,16 @@ export function Toolkit() {
                   )}
                 </>
               )}
-            </div>
-          </Card>
-          <Card
+            </>
+          </ExpandRow>
+          <ExpandRow
             title="claude-mem worker"
-            subtitle="Local data directory and loopback health probe."
-            actions={<StatusBadge health={workerHealth(data.claudeMem.workerPort)}>{data.claudeMem.workerPort === null ? "Worker not responding" : "Worker healthy"}</StatusBadge>}
+            summary="Local data directory and loopback health probe."
+            badge={<StatusBadge health={workerHealth(data.claudeMem.workerPort)}>{data.claudeMem.workerPort === null ? "Worker not responding" : "Worker healthy"}</StatusBadge>}
+            open={acc.isOpen("worker")}
+            onToggle={() => acc.toggle("worker")}
           >
-            <div className="card-pad project-details">
+            <>
               <dl className="facts">
                 <dt>Data directory</dt>
                 <dd className="mono selectable">{data.claudeMem.dataDir}</dd>
@@ -211,8 +218,9 @@ export function Toolkit() {
                 <dd className="mono">{data.claudeMem.workerVersion ?? "Not reported"}</dd>
               </dl>
               <p className="row-sub">Health is reported only when a local 127.0.0.1 health endpoint responds with status “ok”. No remote host is contacted.</p>
-            </div>
-          </Card>
+            </>
+          </ExpandRow>
+          </ExpandList>
         </>
       )}
       {data?.tools.length === 0 && <Card><div className="card-pad"><p>No developer tools are in the supported catalogue.</p></div></Card>}

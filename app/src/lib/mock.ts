@@ -211,12 +211,12 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
   const emit = (update: TaskUpdate) => listeners.get(TASK_EVENT)?.forEach((handler) => handler(structuredClone(update)));
 
   /** A task that reports running, applies `done`, then reports success. */
-  const startTask = (title: string, kind: string, done?: () => void) => {
+  const startTask = (title: string, kind: string, done?: () => void, result: unknown = null) => {
     const task = { id: nextTaskId++, title, kind, resource: kind, status: "running" as const, progress: null, message: title, startedMs: Date.now(), finishedMs: null, error: null, result: null };
     emit({ task, lines: [] });
     setTimeout(() => {
       done?.();
-      emit({ task: { ...task, status: "succeeded", progress: 1, finishedMs: Date.now() }, lines: [] });
+      emit({ task: { ...task, status: "succeeded", progress: 1, finishedMs: Date.now(), result }, lines: [] });
     }, latency);
     return task.id;
   };
@@ -236,7 +236,7 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
   };
 
   const handlers: Record<string, (args: Record<string, unknown>) => unknown> = {
-    app_info: () => ({ version: "0.6.0-alpha.1", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
+    app_info: () => ({ version: "0.6.0-alpha.13", home: HOME, configFile: `${HOME}/.config/linux-work-setup/config.json`, backupDir: `${HOME}/.local/share/linux-work-setup/backups`, legacyAppPresent: true }),
     ui_prefs_get: () => ({}),
     ui_prefs_set: () => null,
     overview_snapshot: () => overview,
@@ -276,6 +276,66 @@ export function createMockBackend(options: { latency?: number } = {}): Backend {
     backups_create: () => `${HOME}/.local/share/linux-work-setup/backups/mock`,
     migration_export: () => startTask("Export workstation bundle", "migration"),
     migration_inspect: () => ({ sourceHome: "/home/old", createdAt: "2026-12-01T10:00:00", config: [".gitconfig", ".ssh/config"], projects: [{ name: "api", files: 12 }], workspaceRoot: `${HOME}/Projects`, ignored: [] }),
+    models_snapshot: () => ({
+      state: "ready",
+      version: "0.9.0",
+      installNotes: [],
+      installCommand: "curl -fsSL https://ollama.com/install.sh -o /tmp/devpilot-ollama-install.sh && sh /tmp/devpilot-ollama-install.sh",
+      tuning: { service: true, managed: false, effective: { flashAttention: false, kvCache: "f16", context: null, parallel: null, maxLoaded: null } },
+      hardware: { gpus: [{ name: "NVIDIA GeForce RTX 4060", vendor: "NVIDIA", vramTotalMb: 8188, vramFreeMb: 7000 }], ramTotalMb: 31900, ramAvailableMb: 24000, cpuThreads: 16, diskFreeMb: 220000 },
+      models: [
+        { name: "qwen3:8b", sizeMb: 5320, family: "qwen3", parameterSize: "8.2B", quantization: "Q4_K_M", contextLength: 40960, capabilities: ["completion", "tools", "thinking"], capabilitiesKnown: true, modifiedAt: "2026-12-01T10:00:00Z", loadedGpuPercent: 100, loaded: true, advice: [], lastTest: { tokensPerSecond: 31.2, ratingLevel: "comfortable", ratingLabel: "Comfortable", atUnix: 1766400000 }, fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 6.5 GB of the 8.0 GB of VRAM.", needsMb: 6630 } },
+        { name: "qwen2.5-coder:14b", sizeMb: 9000, family: "qwen2", parameterSize: "14.8B", quantization: "Q4_K_M", contextLength: 32768, capabilities: ["completion", "tools", "insert"], capabilitiesKnown: true, modifiedAt: "2026-11-20T10:00:00Z", loadedGpuPercent: null, loaded: false, lastTest: null, advice: ["Turn on Flash Attention with a q8_0 KV cache: it halves the cache and would fit the model entirely in GPU memory at 4096 tokens."], fit: { level: "partial", label: "Partly on CPU", detail: "Needs about 10.7 GB; 8.0 GB of VRAM plus system memory. It runs, but slower.", needsMb: 10860 } },
+      ],
+      suggestions: [
+        { name: "qwen2.5-coder:7b", sizeMb: 4700, useCase: "Coding", caps: ["completion", "tools", "insert"], note: "Code completion and editing; supports fill-in-the-middle.", fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 5.7 GB of the 8.0 GB of VRAM.", needsMb: 5917 }, best: true },
+        { name: "qwen2.5vl:7b", sizeMb: 6000, useCase: "Vision", caps: ["completion", "vision"], note: "Strong at screenshots, documents and charts.", fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 7.2 GB of the 8.0 GB of VRAM.", needsMb: 7412 }, best: true },
+        { name: "nomic-embed-text", sizeMb: 274, useCase: "Embeddings", caps: ["embedding"], note: "Text embeddings for search and RAG.", fit: { level: "gpu", label: "Fits in GPU", detail: "Needs about 0.8 GB of the 8.0 GB of VRAM.", needsMb: 827 }, best: true },
+      ],
+      modelsDir: `${HOME}/.ollama/models`,
+    }),
+    models_install_ollama: () => null,
+    models_test: ({ name, kind }) =>
+      startTask(`Test ${String(name)}`, "model-test", undefined, {
+        kind,
+        model: name,
+        passed: true,
+        verdict: kind === "tools" ? "Tool calling works: the model called get_weather." : kind === "vision" ? "Vision works: the model saw the red image." : "The model answered.",
+        reply: kind === "tools" ? 'get_weather {"city":"Cairo"}' : kind === "vision" ? "Red" : "lambda s: s[::-1]",
+        tokensPerSecond: 24.5,
+        loadSeconds: 2.1,
+        promptTokens: 20,
+        outputTokens: 40,
+        gpuPercent: 100,
+        rating: { level: "comfortable", label: "Comfortable", detail: "Good for chat and coding help." },
+        notes: [],
+      }),
+    models_pull: () => startTask("Download model", "models"),
+    models_remove: () => startTask("Remove model", "models"),
+    models_tuning_apply: () => startTask("Apply Ollama performance settings", "models"),
+    models_tuning_reset: () => startTask("Reset Ollama performance settings", "models"),
+    models_export: () => startTask("Export model", "models"),
+    models_import: () => startTask("Import model", "models"),
+    models_pack: () => [
+      { name: "qwen3:4b", sizeMb: 2500, installed: false, complete: true },
+      { name: "qwen3:8b", sizeMb: 5320, installed: true, complete: true },
+      { name: "gemma3:12b", sizeMb: 8100, installed: false, complete: false },
+    ],
+    stacks_snapshot: () => ({
+      components: [
+        { id: "mongodb", name: "MongoDB", description: "Document database, run in a Docker container.", state: "missing", method: "docker", preview: "docker run -d --name devpilot-mongodb --restart unless-stopped -p 127.0.0.1:27017:27017 -v devpilot-mongodb-data:/data/db mongo:7", port: 27017, note: null, warning: null, projects: [{ name: "shop-api", path: `${HOME}/Projects/shop-api`, reasons: ["package.json uses mongoose"] }], hidden: false },
+        { id: "node", name: "Node.js", description: "JavaScript runtime and npm.", state: "installed", method: "apt", preview: "pkexec apt-get install -y nodejs npm", port: null, note: null, warning: null, projects: [{ name: "shop-api", path: `${HOME}/Projects/shop-api`, reasons: ["has package.json"] }], hidden: false },
+        { id: "redis", name: "Redis", description: "In-memory data store.", state: "missing", method: "apt", preview: "pkexec apt-get install -y redis-server", port: null, note: null, warning: null, projects: [], hidden: false },
+      ],
+      defaults: [{ id: "group:php", name: "PHP / Laravel", kind: "Packages", hidden: false }, { id: "db:mysql", name: "MySQL Server", kind: "Database server", hidden: false }],
+      catalogPath: `${HOME}/.config/devpilot/stacks.json`,
+      catalogErrors: [],
+      projectsScanned: 3,
+      dockerReady: true,
+    }),
+    stacks_install: () => startTask("Install component", "stack"),
+    stacks_container: () => startTask("Container action", "stack"),
+    stacks_set_hidden: () => null,
     migration_plan: () => ({
       sourceHome: "/home/old",
       createdAt: "2026-12-01T10:00:00",

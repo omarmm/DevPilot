@@ -150,6 +150,7 @@ describe("Environment actions", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Environment/ }));
+    await user.click(await screen.findByRole("button", { name: /^PHP/ }));
     await screen.findByText("composer");
     await user.click(screen.getAllByRole("button", { name: /^Install / })[0]!);
     const dialog = screen.getByRole("dialog");
@@ -162,6 +163,7 @@ describe("Environment actions", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Environment/ }));
+    await user.click(await screen.findByRole("button", { name: /^PHP/ }));
     await screen.findByText("composer");
     await user.click(screen.getByRole("button", { name: "Updates" }));
     expect(screen.getByText("git")).toBeInTheDocument();
@@ -172,10 +174,11 @@ describe("Environment actions", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Environment/ }));
+    await user.click(await screen.findByRole("button", { name: /^PHP/ }));
     await screen.findByText("composer");
     await user.type(screen.getByRole("textbox", { name: "Filter packages" }), "zzz");
     expect(screen.getByText("No packages match")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(screen.getByText("composer")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^PHP/ })).toBeInTheDocument();
   });
 });

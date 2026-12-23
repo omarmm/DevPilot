@@ -111,44 +111,51 @@ describe("Databases page", () => {
     render(<Databases />);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Databases" })).toBeInTheDocument();
+    const user = userEvent.setup();
+    const row = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) }).closest('[role="listitem"]') as HTMLElement;
+    const open = async (name: string) => {
+      await user.click(within(row(name)).getByRole("button", { name: new RegExp(`^${name}`) }));
+      return row(name);
+    };
     for (const name of ["MySQL Server", "MariaDB Server", "PostgreSQL Server", "Redis Server"]) {
-      expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+      expect(row(name)).toBeInTheDocument();
     }
-    // Summary counts
+    // Collapsed by default: no actions or details until a row is chosen.
+    expect(screen.queryByRole("button", { name: "Update MySQL Server" })).not.toBeInTheDocument();
     expect(screen.getAllByText("Running").length).toBeGreaterThan(0);
     expect(screen.getAllByText("1").length).toBeGreaterThan(0);
 
-    const mysql = screen.getByRole("heading", { name: "MySQL Server" }).closest("section")!;
+    const mysql = await open("MySQL Server");
     expect(within(mysql).getByText("3306")).toBeInTheDocument();
     expect(within(mysql).getByText("8.0.40")).toBeInTheDocument();
     expect(within(mysql).getByText("8.0.41")).toBeInTheDocument();
     expect(within(mysql).getByText("enabled")).toBeInTheDocument();
     expect(within(mysql).getByText("Running")).toBeInTheDocument();
+    // Only actions that fit each server's state are offered.
+    const names = (card: HTMLElement) => within(card).queryAllByRole("button").slice(1).map((b) => b.textContent);
+    expect(names(mysql)).toEqual(["Update", "Restart", "Stop", "Disable at boot"]);
 
-    const mariadb = screen.getByRole("heading", { name: "MariaDB Server" }).closest("section")!;
+    const mariadb = await open("MariaDB Server");
     expect(within(mariadb).getByText("Not installed")).toBeInTheDocument();
     expect(within(mariadb).getAllByText(/MySQL Server/).length).toBeGreaterThan(0);
     expect(within(mariadb).getByText("MySQL Server is installed and uses the same default port.")).toBeInTheDocument();
     expect(within(mariadb).getByText("10.11.8")).toBeInTheDocument();
+    expect(names(mariadb)).toEqual(["Install"]);
 
-    const postgres = screen.getByRole("heading", { name: "PostgreSQL Server" }).closest("section")!;
+    const postgres = await open("PostgreSQL Server");
     expect(within(postgres).getByText("Stopped")).toBeInTheDocument();
     expect(within(postgres).getByText("disabled")).toBeInTheDocument();
     expect(within(postgres).getByText("5432")).toBeInTheDocument();
-
-    const redis = screen.getByRole("heading", { name: "Redis Server" }).closest("section")!;
-    expect(within(redis).getByText("Failed")).toBeInTheDocument();
-
-    // Only actions that fit each server's state are offered.
-    const names = (card: HTMLElement) => within(card).queryAllByRole("button").map((b) => b.textContent);
-    expect(names(mysql)).toEqual(["Update", "Restart", "Stop", "Disable at boot"]);
-    expect(names(mariadb)).toEqual(["Install"]);
     expect(names(postgres)).toEqual(["Update", "Start", "Enable at boot"]);
+
+    const redis = await open("Redis Server");
+    expect(within(redis).getByText("Failed")).toBeInTheDocument();
   });
 
   it("renders unmanaged processes with pid, binary, port, datadir and socket", async () => {
     setBackend(okBackend(snapshot()));
     render(<Databases />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: /^Redis Server/ }));
     expect(await screen.findByText("PID 48211")).toBeInTheDocument();
     expect(screen.getByText("/opt/redis/bin/redis-server")).toBeInTheDocument();
     expect(screen.getByText("Port 6380")).toBeInTheDocument();
@@ -182,6 +189,7 @@ describe("Databases page", () => {
     );
     const user = userEvent.setup();
     render(<Databases />);
+    await user.click(await screen.findByRole("button", { name: /^MySQL Server/ }));
     await user.click(await screen.findByRole("button", { name: "Stop MySQL Server" }));
     expect(screen.getByText("pkexec systemctl stop mysql")).toBeInTheDocument();
     expect(calls.map(([c]) => c)).not.toContain("database_service");

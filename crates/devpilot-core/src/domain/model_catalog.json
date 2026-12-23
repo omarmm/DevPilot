@@ -1,0 +1,21 @@
+[
+  {"name":"qwen3:4b","sizeMb":2600,"use":"General","caps":["completion","tools","thinking"],"note":"Small and quick; good for low-VRAM machines."},
+  {"name":"qwen3:8b","sizeMb":5200,"use":"General","caps":["completion","tools","thinking"],"note":"Strong all-rounder at 8B."},
+  {"name":"qwen3:14b","sizeMb":9300,"use":"General","caps":["completion","tools","thinking"],"note":"Noticeably better reasoning than 8B."},
+  {"name":"qwen3:30b","sizeMb":19000,"use":"General","caps":["completion","tools","thinking"],"note":"Mixture-of-experts: fast for its size, needs lots of memory."},
+  {"name":"qwen2.5-coder:7b","sizeMb":4700,"use":"Coding","caps":["completion","tools","insert"],"note":"Code completion and editing; supports fill-in-the-middle."},
+  {"name":"qwen2.5-coder:14b","sizeMb":9000,"use":"Coding","caps":["completion","tools","insert"],"note":"Better code quality than 7B."},
+  {"name":"qwen2.5-coder:32b","sizeMb":20000,"use":"Coding","caps":["completion","tools","insert"],"note":"Best Qwen 2.5 coder; needs a large GPU."},
+  {"name":"qwen3-coder:30b","sizeMb":19000,"use":"Coding","caps":["completion","tools"],"note":"Agentic coding and tool calling."},
+  {"name":"devstral:24b","sizeMb":14000,"use":"Coding","caps":["completion","tools"],"note":"Built for coding agents."},
+  {"name":"gpt-oss:20b","sizeMb":14000,"use":"Reasoning","caps":["completion","tools","thinking"],"note":"Open-weight reasoning model with tool calling."},
+  {"name":"deepseek-r1:8b","sizeMb":5200,"use":"Reasoning","caps":["completion","thinking"],"note":"Step-by-step reasoning; no tool calling."},
+  {"name":"llama3.2:3b","sizeMb":2000,"use":"General","caps":["completion","tools"],"note":"Tiny; fine for simple tasks."},
+  {"name":"llama3.1:8b","sizeMb":4900,"use":"General","caps":["completion","tools"],"note":"Reliable general model with tool calling."},
+  {"name":"gemma3:4b","sizeMb":3300,"use":"Vision","caps":["completion","vision"],"note":"Reads images; small."},
+  {"name":"gemma3:12b","sizeMb":8100,"use":"Vision","caps":["completion","vision"],"note":"Better image understanding."},
+  {"name":"qwen2.5vl:7b","sizeMb":6000,"use":"Vision","caps":["completion","vision"],"note":"Strong at screenshots, documents and charts."},
+  {"name":"mistral-small3.2:24b","sizeMb":15000,"use":"Vision","caps":["completion","vision","tools"],"note":"Images plus tool calling."},
+  {"name":"nomic-embed-text","sizeMb":274,"use":"Embeddings","caps":["embedding"],"note":"Text embeddings for search and RAG."},
+  {"name":"mxbai-embed-large","sizeMb":670,"use":"Embeddings","caps":["embedding"],"note":"Higher-quality embeddings."}
+]

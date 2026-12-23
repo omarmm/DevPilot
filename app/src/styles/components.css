@@ -387,3 +387,22 @@
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
 .action-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .field .row-sub { white-space: pre-wrap; overflow: visible; text-overflow: clip; }
+
+/* ---------- Collapsible rows ---------- */
+.xlist { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); overflow: hidden; }
+.xrow + .xrow { border-top: 1px solid var(--border); }
+.xrow-head { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 48px; padding: var(--space-2) var(--space-4); background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.xrow-head:hover { background: var(--surface-hover); }
+.xrow-head:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
+.xrow-open > .xrow-head { background: var(--accent-soft); }
+.xrow-chevron { color: var(--text-muted); display: inline-flex; flex: none; }
+.xrow-icon { display: inline-flex; color: var(--text-muted); flex: none; }
+.xrow-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.xrow-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xrow-summary { color: var(--text-muted); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xrow-body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5) var(--space-5) calc(var(--space-4) + 15px + var(--space-3)); border-top: 1px solid var(--border); }
+.row-line { display: flex; align-items: center; gap: var(--space-3); }
+.row-line .grow { flex: 1; min-width: 0; }
+.chips { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
+.chip { padding: 2px var(--space-2); border-radius: 999px; background: var(--accent-soft); color: var(--text); font-size: var(--text-sm); }
+.filter-chips { margin-bottom: var(--space-2); }

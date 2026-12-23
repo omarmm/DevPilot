@@ -27,15 +27,20 @@ beforeEach(() => {
 
 describe("Developer Toolkit page", () => {
   it("renders tool discovery, executable metadata and agent declarations", async () => {
+    const user = userEvent.setup();
     render(<Toolkit />);
     expect(await screen.findByRole("heading", { level: 1, name: "Developer Toolkit" })).toBeInTheDocument();
     expect(screen.getByText("RTK")).toBeInTheDocument();
     expect(screen.getByText("Serena")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "ccusage" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "claude-mem" })).toBeInTheDocument();
+    expect(screen.getByText("ccusage")).toBeInTheDocument();
+    expect(screen.getByText("claude-mem")).toBeInTheDocument();
+    expect(screen.queryByText("/home/dev/.local/bin/rtk")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^RTK/ }));
     expect(screen.getByText("/home/dev/.local/bin/rtk")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Serena/ }));
     expect(screen.getByText("Claude Code, OpenCode")).toBeInTheDocument();
     expect(screen.getByText("Worker healthy")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /claude-mem worker/ }));
     expect(screen.getByText("37700")).toBeInTheDocument();
   });
 
@@ -45,6 +50,7 @@ describe("Developer Toolkit page", () => {
     render(<Toolkit />);
     await screen.findByRole("heading", { level: 1, name: "Developer Toolkit" });
     expect(screen.getByText(/does not prove the tool can authenticate, connect or run successfully/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /^RTK/ }));
     await user.click((await screen.findAllByRole("button", { name: /^(Install|Update)$/ }))[0]!);
     expect(calls).not.toContain("tool_install");
     await user.click(screen.getByRole("button", { name: "Run" }));

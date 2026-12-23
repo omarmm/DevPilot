@@ -401,6 +401,128 @@ pub async fn migration_inspect(
 }
 
 #[tauri::command]
+pub async fn models_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::models::ModelsSnapshot> {
+    blocking(&state, |ctx| usecases::models::snapshot(&ctx)).await
+}
+
+#[tauri::command]
+pub async fn models_install_ollama(state: State<'_, AppState>) -> CoreResult<()> {
+    blocking(&state, |ctx| usecases::models::install_ollama(&ctx)).await
+}
+
+#[tauri::command]
+pub async fn models_test(
+    state: State<'_, AppState>,
+    name: String,
+    kind: String,
+    prompt: String,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::model_test::run(&ctx, &name, &kind, &prompt)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn models_pull(state: State<'_, AppState>, name: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| usecases::models::pull(&ctx, &name)).await
+}
+
+#[tauri::command]
+pub async fn models_export(
+    state: State<'_, AppState>,
+    name: String,
+    dest: String,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::model_transfer::export(&ctx, &name, &dest)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn models_pack(
+    state: State<'_, AppState>,
+    dir: String,
+) -> CoreResult<Vec<usecases::model_transfer::PackModel>> {
+    blocking(&state, move |ctx| {
+        usecases::model_transfer::inspect_pack(&ctx, &dir)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn models_import(
+    state: State<'_, AppState>,
+    dir: String,
+    names: Vec<String>,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::model_transfer::import(&ctx, &dir, &names)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn models_tuning_apply(
+    state: State<'_, AppState>,
+    tuning: usecases::model_tuning::Tuning,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::model_tuning::apply(&ctx, &tuning)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn models_tuning_reset(state: State<'_, AppState>) -> CoreResult<TaskId> {
+    blocking(&state, |ctx| usecases::model_tuning::reset(&ctx)).await
+}
+
+#[tauri::command]
+pub async fn models_remove(state: State<'_, AppState>, name: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| usecases::models::remove(&ctx, &name)).await
+}
+
+#[tauri::command]
+pub async fn stacks_snapshot(
+    state: State<'_, AppState>,
+) -> CoreResult<usecases::stacks::StacksSnapshot> {
+    blocking(&state, |ctx| usecases::stacks::snapshot(&ctx)).await
+}
+
+#[tauri::command]
+pub async fn stacks_install(state: State<'_, AppState>, id: String) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| usecases::stacks::install(&ctx, &id)).await
+}
+
+#[tauri::command]
+pub async fn stacks_container(
+    state: State<'_, AppState>,
+    id: String,
+    action: usecases::stacks::ContainerAction,
+) -> CoreResult<TaskId> {
+    blocking(&state, move |ctx| {
+        usecases::stacks::container(&ctx, &id, action)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn stacks_set_hidden(
+    state: State<'_, AppState>,
+    id: String,
+    hidden: bool,
+) -> CoreResult<()> {
+    blocking(&state, move |ctx| {
+        usecases::stacks::set_hidden(&ctx, &id, hidden)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn migration_plan(
     state: State<'_, AppState>,
     path: String,

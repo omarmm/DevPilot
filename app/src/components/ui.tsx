@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Copy, Info, Loader2, RefreshCw, Search, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Copy, Info, Loader2, RefreshCw, Search, X, XCircle } from "lucide-react";
 import type { AppError } from "../lib/ipc";
 import type { Health, TaskSnapshot } from "../lib/types";
 
@@ -307,4 +307,42 @@ export function timeAgo(ms: number | undefined): string {
   if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
   return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+}
+
+/* ---------- Collapsible rows ---------- */
+/** One row open at a time: choosing another row closes the previous one. */
+export function useAccordion(initial: string | null = null) {
+  const [openId, setOpenId] = useState<string | null>(initial);
+  return { openId, isOpen: (id: string) => openId === id, toggle: (id: string) => setOpenId((cur) => (cur === id ? null : id)) };
+}
+
+export function ExpandList({ children, label }: { children: ReactNode; label?: string }) {
+  return <div className="xlist" role="list" aria-label={label}>{children}</div>;
+}
+
+/** A compact row that shows its details and actions only when chosen. */
+export function ExpandRow({ title, summary, badge, open, onToggle, children, icon }: {
+  title: ReactNode;
+  summary?: ReactNode;
+  badge?: ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+  icon?: ReactNode;
+}) {
+  const bodyId = useId();
+  return (
+    <div className={`xrow${open ? " xrow-open" : ""}`} role="listitem">
+      <button type="button" className="xrow-head" aria-expanded={open} aria-controls={bodyId} onClick={onToggle}>
+        <span className="xrow-chevron" aria-hidden>{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span>
+        {icon && <span className="xrow-icon" aria-hidden>{icon}</span>}
+        <span className="xrow-main">
+          <span className="xrow-title">{title}</span>
+          {summary && <span className="xrow-summary">{summary}</span>}
+        </span>
+        {badge}
+      </button>
+      {open && <div className="xrow-body" id={bodyId}>{children}</div>}
+    </div>
+  );
 }
